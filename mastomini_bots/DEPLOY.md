@@ -1,5 +1,158 @@
 # Deploy mastomini-bots to its ESP32-S3 board
 
+## 2026-11-05: SRE warning confirmation and event history deployed
+
+- Native USB COM15 identified by USB serial and chip MAC `ac:a7:04:2c:38:b8`.
+  Guarded `scripts/deploy.py` verified the existing OTA layout, erased only
+  boot-selection metadata and wrote `ota_0`; flash hash verified. Data
+  partitions, settings and credentials were not written.
+- Full `make check` passed: 242 Rust tests, 32 UI tests, 41 e2e tests;
+  3 live-model tests skipped. Formatting, Clippy and script checks passed.
+- Firmware: 2,838,688 / 4,194,304 bytes; SHA-256
+  `d66f72027a9e626b8e92e9250e3d953366cfba8502070c37b803c28d373229c0`.
+  Dirty revision `d4b459c11791`, built `2026-11-05T15:37:03.890Z`;
+  runtime build `1793893023890`, OTA version `d4b459c+-20261105153630`.
+- Boot confirmed 17 bots, existing admin password set, ready at
+  `192.168.1.162`. Strict HTTPS probe passed. Exact firmware timestamp and
+  all 14 bundled UI assets matched the local build over verified HTTPS.
+  OTA reports `ota_0`, available, trial false.
+- Startup health was OK: 33,231 bytes free internal heap, largest block
+  28,672 bytes, zero allocation failures and Wi-Fi disconnects. This is
+  startup verification. No manual bot run or settings change was used.
+- Includes distinct warning-clear/reachability wording, two-reading Wi-Fi
+  and latency confirmation, one failed-probe retry, and bounded recent events.
+  No other board was deployed.
+- Logs: `.local/sre-alert-{check,build,flash,boot,probe,verify}.log`.
+
+## 2026-10-31: Booster durable review protection deployed
+
+- Confirmed COM15 by USB serial and chip MAC `ac:a7:04:2c:38:b8`.
+  Guarded USB deployment verified the OTA partition layout, erased boot-selection
+  metadata and wrote `ota_0`; flash hash verified. Data partitions were untouched.
+- Full checks: 233 Rust tests, 32 UI tests, 41 e2e passed, 3 live-model tests
+  skipped; formatting, Clippy and script checks passed.
+- Firmware: 2,817,888 / 4,194,304 bytes; SHA-256
+  `c683ac106bf529db7fbd56b3ec081438250fa54ecc4ad9baa900d49e137b0525`.
+  Dirty revision `d4b459c11791`, built `2026-10-31T16:45:59.251Z`.
+- Boot: 17 bots, existing admin password set, ready at `192.168.1.162`.
+  Strict HTTPS probe passed with matching build, certificate and household CA.
+- Includes synchronous durable review checkpoints, negative/interrupted verdict
+  retention, pre-evaluation interaction checks, and conservative comment recovery.
+  Existing review cursors migrate on the next Booster run. No manual bot run,
+  model call, account provisioning or settings changes were used for verification.
+- Logs: `.local/booster-once-{check,build,flash,boot,probe}.log`.
+
+## 2026-10-31: aquarium, writing, holidays and Booster Bot deployed
+
+- Attached board identified as COM15, USB serial and chip MAC
+  `ac:a7:04:2c:38:b8`. Guarded `deploy.py` verified the existing OTA layout,
+  erased only boot-selection metadata, and wrote `ota_0`; flash hash verified.
+  Settings, credentials, bot memory, bootloader and partition table were not written.
+- Full `make check` passed: 226 Rust tests, 32 UI tests, 41 e2e tests;
+  3 live-model tests skipped. Formatting, Clippy and script checks passed.
+- Firmware: 2,792,800 / 4,194,304 bytes; SHA-256
+  `eacc4912223f79e66fde5a49419d22c1ab3aab8aa8c36274c58f100d4ca9ea49`.
+  Dirty revision `d4b459c11791`, built `2026-10-31T16:28:03.707Z`.
+- Boot confirmed 17 bots, existing admin password set, ready at
+  `192.168.1.162`. Strict HTTPS probe passed, including build identity,
+  authentication enforcement, server certificate and household CA matches.
+- Includes aquarium trails, biased movement and jumping surface; normalized
+  Bureau item titles; revised Reply Guy starters and closing questions; US
+  holidays; and Booster Bot. No manual bot runs or account provisioning were
+  performed. Booster is newly registered and starts disabled.
+- Logs: `.local/bots-update-{check,build,flash,boot,probe}.log`.
+
+## Current deployment workflow (2026-10-24)
+
+The bots board now runs the OTA-capable layout and version-2 bot storage,
+installed over USB on COM15, MAC `ac:a7:04:2c:38:b8`. The release also includes
+PKCE for the Mastomini admin connection and per-board standing restart
+permissions with bulk enable/disable. Existing bot enable flags were preserved;
+no new restart permissions or credentials were configured by deployment.
+The entries below the current receipt are historical deployment records.
+
+### Current receipt: storage v2 and USB migration
+
+- `make check`: 211 Rust tests, 32 UI tests, 38 e2e passed (3 live-model
+  tests skipped). After extending read-only backup/diagnostic coverage, the
+  final e2e run passed 41 tests with the same 3 skips. Scripts checks passed.
+- Firmware: 2,761,168 / 4,194,304 bytes. SHA-256
+  `f2b944a5c9d8fe793af64da50fa059aa8c4d484c43374e483ef04bb9e1759484`.
+  Runtime build `1792894893639`, OTA version `d4b459c+-20261025022122`.
+- Guarded `relayout.py` backed up nvs/store, erased only new otadata, wrote
+  bootloader/table/app, and verified the table. No data partition moved.
+- Boot: 16 bots, admin password set, ready at 192.168.1.162. Strict HTTPS
+  probe passed. Running `ota_0`, OTA available, trial false. This was a USB
+  deployment; a network OTA update on bots remains untested.
+- Post-install USB backup: all 16 v2 manifests and checksums valid; all bot
+  configuration/credentials unchanged; no schedule or run-counter resets.
+  Admin password verifier and OpenRouter connection unchanged. Offline
+  migration also compared every field of all 16 original records exactly.
+- Startup sample: internal free 79,711 bytes, largest block 31,744 bytes,
+  minimum 62,983 bytes; PSRAM free 8,167,684 bytes. This is a startup sample,
+  not a loaded endurance test.
+- Credentials: 15 bot identity checks and tracker identity passed. Feeds
+  returned 422, "This method requires an authenticated user": reconnect as
+  the bot user. OpenRouter and Brevo read-only checks passed. SRE admin
+  connection, board restart credentials and ntfy credentials are absent.
+  Identity checks do not prove posting/sending scopes. No keys rotated.
+- Private receipts/backups: `.local/layout-{check,build,flash,boot,probe}.log`,
+  `.local/layout-final-e2e.log`, `.local/layout-migration-receipt.json`,
+  `.local/relayout-backups/`, `.local/layout-post-backups/`. Do not share
+  backups: they contain credentials. Storage format/downgrade rules:
+  [STORAGE.md](STORAGE.md).
+
+Use Git Bash in `mastomini_bots/`. Before each deployment run `make check`
+and retain its output. It includes Python migration safety tests with mocked
+board access. A failed gate must be fixed before a write.
+
+### One-time migration procedure (completed on this board)
+
+1. Run `make check`, `make certs`, then `make firmware`.
+2. Identify the attached board; COM15 is historical, not an identity. The
+   expected MAC is `ac:a7:04:2c:38:b8`. Never open another board to guess.
+3. Preview with the prepared images:
+   ```bash
+   source scripts/esp-python.sh
+   "$esp_python" scripts/relayout.py --port COM15 --images "$images" \
+     --backup-dir .local/relayout-backups --dry-run
+   ```
+   This reads the identity/table and leaves the board in the bootloader.
+4. For an authorized deployment, run
+   `make relayout PORT=COM15 MAC=ac:a7:04:2c:38:b8`.
+   Only the exact v1 layout is accepted. The script backs up `nvs` and
+   `store`, checks their lengths, erases only the new `otadata` partition,
+   writes the rollback bootloader, table and app, and reads back the table.
+   Data partitions retain their offsets and sizes. Never substitute
+   `make install`: first install erases settings and bot memory.
+5. Run `make boot-log PORT=COM15` and
+   `make probe-board ADDRESS=mastomini-bots.local`.
+   Read `/api/v1/sys` and `/api/v1/ota`: expect the OTA layout and availability.
+   Preserve logs and backup hashes as the deployment receipt.
+
+### Subsequent updates over Wi-Fi
+
+Run `make check`, then `make ota`. The build uses the existing household
+signing key in `../../microcontroller/miniframework/.local/ota/` and the
+gitignored `MASTOBOTS_OTA_KEY` in `.env`. Never print or replace either key.
+The push helper pins the resolved IP while retaining TLS hostname checks.
+Wait for the new version to return and finish its approximately 60-second
+trial, then run the read-only board probe. Record the version and slot.
+The first successful network update is still pending on bots.
+
+`make deploy PORT=...` is USB recovery for an **already migrated** board:
+it erases `otadata` and writes `ota_0`, preserving data partitions. It refuses
+v1 boards. Its writes include boot-selection metadata, so it is no longer
+accurately described as app-only. Use `relayout.py` for the one-time move.
+These guarded scripts and the OTA target are the supported write paths.
+
+Power-cut drills are **deferred by the owner**, not a release gate for this
+hobby deployment. Automated safety tests plus the successful ops.local update
+and panic/unhealthy rollback drills are the current evidence. They do not
+prove physical power-loss recovery. New boards are ordered/planned, not available.
+
+## Historical receipts and legacy USB instructions
+
 ### 2026-10-24 (later): SRE sprint 4 and housemetrics default deployed
 
 - Same identification: only COM15, MAC `ac:a7:04:2c:38:b8`. `make check`

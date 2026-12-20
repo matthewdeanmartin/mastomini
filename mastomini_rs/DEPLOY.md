@@ -1,10 +1,54 @@
 # Deploy mastomini to the household board
 
-**Since 2026-10-21 the household runs on the ESP32-P4** (COM19). Upgrade it
-with `make deploy-takeover PORT=COM19`. The S3 steps below are history: the
+**Since 2026-10-21 the household runs on the ESP32-P4** (COM8 on December 20).
+Use `make deploy-takeover PORT=COM8` with the current CH343 port. This target
+checks the household P4 base MAC and layout before writing the app only. The S3 steps below are history: the
 S3 was repurposed for party the same evening (`microcontroller/party`), so
 there is no board-level rollback; the encrypted export in `../.local/move/`
 is the only copy of the household from before the move.
+
+### 2026-12-20 · TownSquare and the P4 memory profile
+
+The USB bridge on COM8 identified as `5B91062472`. The ESP32-P4 base MAC
+is `e8:f6:0a:e3:6f:a2`. The C6 radio reports `58:e6:c5:f7:37:24` over HTTPS.
+These are different identifiers on the same board. Keep the P4 status LED
+disabled in the absence of a confirmed controllable pixel.
+
+The old build `77b8dbc46e93` reported a health warning with 5,075 bytes
+of internal RAM free and a largest block of 1,664 bytes. With the full
+4,096-post store, small allocations exhaust the internal heap. The new
+profile prefers PSRAM for ordinary allocations and the TLS handshake
+stack. Flash-writing tasks keep internal stacks. The first app-only build
+`286a7abe943f` returned health OK with 394,235 bytes free and a 286,720-byte
+largest block, but triggered idle-task watchdog warnings during startup.
+
+The catalogue advertises `rel=shoji`. GET `/api/v1/shoji` provides a guest
+screen or signed-in views using the existing scoped Mastodon bearer token.
+The desktop uses OAuth, then renders local timeline entries, bookmarks,
+compose, replies and reactions. The original REST client remains available
+for remote entries, notifications and advanced tools. Tests used disposable
+accounts. Live checks did not post to the household.
+
+The final image `94b508192b12` reuses a bounded 8 KiB scan buffer,
+avoids a length lookup for every record and lets the idle task run during
+enumeration. COM8 verified the app hash at 0x10000. Image length was
+2,946,960 bytes and SHA-256 was
+`b824fe6ba3c73ad36a47559098cfc172f38260192797c5555c069f20453b9b4e`.
+The existing store opened with 21 accounts, 4,096 posts and zero repairs.
+HTTP, HTTPS and HTTP/2 remained enabled. Internal free memory was 394,235
+bytes. The web app, health check, identity and guest Shoji screens passed
+over household-CA-verified HTTPS. The server reported ready around 42 s.
+
+Known startup limitation. During the initial partition mount (step 8)
+the idle-task watchdog still logged warnings. The return address resolved
+to ESP-IDF's `nvs::Storage::eraseOrphanDataBlobs` before the application
+scanner (step 9). No further warnings appeared in the captured store-open
+phase. No reset occurred. Watchdog settings remain unchanged. Allow time for
+the store to open before testing port 443 on a populated board.
+
+Tests passed on the desktop including 266 unit tests, 10 property tests,
+smoke, 27 client tests and 139 conformance tests (58 skips, 13 expected
+failures). The Shoji contracts rendered six authenticated screens in memory.
 
 ### 2026-10-21: household moved from the ESP32-S3 to the ESP32-P4
 

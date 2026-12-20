@@ -46,8 +46,11 @@ export class App implements OnInit {
   async ngOnInit(): Promise<void> {
     try {
       const signedIn = await this.session.start();
+      const callback = new URLSearchParams(location.search);
+      const connecting = callback.has('state') && (callback.has('code') || callback.has('error'));
+      if (connecting) history.replaceState(null, '', `${location.pathname}${location.search}#/sre-connect`);
       this.router.initialNavigation();
-      if (!signedIn) await this.router.navigateByUrl('/signin');
+      if (!signedIn && !connecting) await this.router.navigateByUrl('/signin');
     } catch (e) {
       this.error.set(describe(e));
       this.router.initialNavigation();

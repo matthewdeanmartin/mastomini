@@ -1,6 +1,24 @@
 # SRE bot epic: actionable, reachable, tracked
 
-Status: SRE sprints 1-4 and tracker sprint 1 built 2026-10-24. The bots board runs SRE 1-4; the tracker runs on the desktop until ops.local exists. Planned: tracker UI, pairing. See [platform board proposal](platform-board-proposal.md), which would change sprints 4-7.
+Status (2026-10-24): SRE sprints 1-4 run on the bots board. The tracker API,
+Angular UI and OTA run on ops.local, temporarily on the S3-Touch-LCD-2.
+Bots now runs the OTA layout after a verified USB migration; its first network
+OTA update remains untested. Version-2 storage preserves settings separately
+from history (see `mastomini_bots/STORAGE.md`). Tracker
+webhooks/email and discovery/pairing remain planned. New boards are not here
+yet. See [board-compose](board-compose.md) for the proposed computer-managed
+configuration workflow and [platform board proposal](platform-board-proposal.md)
+for the optional future P4 consolidation. Live notification/configuration
+acceptance remains separate from deployment; power-cut drills are deferred.
+
+Follow-up deployed by USB, 2026-10-24: S256 PKCE for the
+read-only Mastomini admin connection; per-board standing restart permissions
+with enable-all/disable-all UI. Configuring permission authorizes the restart
+rule without another human confirmation. Only connected monitored boards can
+be enabled. Current rule: fresh falling-heap forecast, supported planned restart,
+dry run, no shared outage, one attempt per board/day and five minutes between
+boards. Unknown outcomes pause that board. Monitoring is still scheduled with
+the SRE bot; this does not create continuous collection or new board actions.
 Code: `mastomini_bots/src/bots/sre*.rs`, `mastomini_bots_ui/src/app/pages/sre-*.ts`,
 board side in `microcontroller/miniframework/crates/miniframework/src/{ops,incidents}.rs`,
 runbook table in `microcontroller/miniframework/spec/OPS.md`.

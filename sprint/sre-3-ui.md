@@ -1,6 +1,15 @@
 # SRE sprint 3: the SRE section of the site
 
-Status: **built and deployed 2026-10-24** to the bots board (COM15,
+Follow-up (2026-10-24, deployed by USB): Setup offers **Connect to
+Mastomini** using S256 PKCE for read-only admin counts. Manual key entry is
+an advanced fallback. **Restart permissions** lists monitored HTTPS boards,
+with per-board and bulk authorization. Saving permission is the approval;
+there is no per-reboot confirmation in this mode. The old single-board
+workflow remains under a legacy disclosure for existing settings. Board
+maintenance credentials still need provisioning; computer-managed config is
+designed in board-compose.md and pairing remains planned.
+
+Original sprint-3 receipt: **built and deployed 2026-10-24** to the bots board (COM15,
 `ac:a7:04:2c:38:b8`, app-only flash). `make check` passed: 190 Rust tests,
 19 UI tests, 12 e2e.
 
@@ -14,10 +23,12 @@ Status: **built and deployed 2026-10-24** to the bots board (COM15,
   on Bots). The Bots page card now links to `/sre` instead of embedding history and actions.
 - One endpoint, `GET /api/v1/bots/sre/overview` (session required,
   `no-store`). It reads bot memory only, never calls a board, and never returns secrets.
-- **The 4000-byte guard** (`Service::save`): a record that wouldn't fit forgets
-  its largest *state* values (never settings or keys) and logs an `error`
-  activity event naming them. A failed NVS write is now logged instead of
-  ignored. `record_bytes` appears on the page, with a warning above 85%.
+- **Version-2 storage**: separate 8 KiB configuration and 16 KiB history
+  budgets, chunked below NVS string limits. Atomic manifest switching preserves
+  the previous snapshot on interrupted saves. Oversized saves fail without
+  evicting remembered state. The page shows each budget separately; see
+  `mastomini_bots/STORAGE.md`. This supersedes the earlier 4000-byte record
+  guard and its state eviction behavior.
 - Not done from the plan: per-setting test buttons (one "send a test notice"
   covers the channels), "mute for N days", and live "check now" per board
   (the connection check reads every board).

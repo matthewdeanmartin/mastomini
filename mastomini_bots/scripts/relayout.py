@@ -34,6 +34,7 @@ def main():
     parser.add_argument('--backup-dir', type=pathlib.Path, required=True)
     parser.add_argument('--confirm-mac', help='MAC of the attached board')
     parser.add_argument('--dry-run', action='store_true', help='Identify the board and print the plan; no writes')
+    parser.add_argument('--backup-only', action='store_true', help='Back up settings, then restart existing firmware; no flash writes')
     args = parser.parse_args()
 
     app, table_bin, boot = args.images / IMAGE, args.images / TABLE, args.images / BOOTLOADER
@@ -46,11 +47,14 @@ def main():
     print(f'Board on {args.port}: MAC {mac}')
     print(f'Current partition table:\n{describe(table)}')
     refuse_mastomini(mac, table)
-    if table == BOTS_LAYOUT:
+    if table == BOTS_LAYOUT and not args.backup_only:
         raise SystemExit('Nothing to do: this board already has the OTA layout. Use make ota (or make deploy).')
-    if table != BOTS_LAYOUT_V1:
+    if table != BOTS_LAYOUT_V1 and not (args.backup_only and table == BOTS_LAYOUT):
         raise SystemExit('REFUSED: this is not the first mastomini-bots layout; a re-layout from it needs its own review.')
-    print(f'Plan: back up {", ".join(BACKUP)}; erase otadata only; write bootloader, OTA table and app.')
+    if args.backup_only:
+        print(f'Plan: back up {", ".join(BACKUP)} and restart; no flash writes.')
+    else:
+        print(f'Plan: back up {", ".join(BACKUP)}; erase otadata only; write bootloader, OTA table and app.')
     print('Settings, API keys, bot memory (store), Wi-Fi (nvs) and coredump are not erased or moved.')
     if args.dry_run:
         print(f'Dry run. To re-layout, rerun with --confirm-mac {mac}')
@@ -62,13 +66,19 @@ def main():
     args.backup_dir.mkdir(parents=True, exist_ok=True)
     stamp = datetime.datetime.now().strftime('%Y%m%d-%H%M%S')
     for name in BACKUP:
-        _, _, offset, size = BOTS_LAYOUT_V1[name]
+        _, _, offset, size = table[name]
         path = args.backup_dir / f'{mac.replace(":", "")}-{stamp}-{name}-{offset:#x}.bin'
         subprocess.run([*tool, '-b', '921600', 'read_flash', hex(offset), hex(size), str(path)], check=True)
         data = path.read_bytes()
         if len(data) != size:
             raise SystemExit(f'Backup of {name} is incomplete; nothing was written.')
         print(f'Backed up {name}: {path} sha256 {hashlib.sha256(data).hexdigest()}')
+
+    if args.backup_only:
+        if read_table(args.port) != table:
+            raise SystemExit('The original partition table changed during backup; stopped.')
+        print('Settings backed up; existing firmware restarted. No flash writes.')
+        return
 
     _, _, offset, size = BOTS_LAYOUT['otadata']
     subprocess.run([*tool, 'erase_region', hex(offset), hex(size)], check=True)

@@ -1,5 +1,6 @@
 //! One durable pending action; all network work runs on the existing worker.
 //! A persisted `executing` record is never retried after a crash or lost reply.
+use super::sre_permissions as permissions;
 use crate::http::{Request, Response};
 use crate::mastodon::{normalize_instance, HttpClient, HttpRequest};
 use crate::service::Service;
@@ -110,7 +111,12 @@ pub fn api<S: KvStore>(
                 return Err("An action is already pending".into());
             }
             let settings = svc.settings(i);
-            let board = normalize_instance(settings.get("ops_board"))?;
+            let board =
+                normalize_instance(body["board"].as_str().unwrap_or(settings.get("ops_board")))?;
+            // The legacy "prepare for review" endpoint must remain a dry run,
+            // even when that board also has standing permission.
+            let standing =
+                body.get("board").is_some() && permissions::authorized(svc, &board).is_some();
             if !board.starts_with("https://")
                 || !settings
                     .get("targets")
@@ -119,12 +125,18 @@ pub fn api<S: KvStore>(
             {
                 return Err("Choose an HTTPS action board from the SRE targets".into());
             }
-            if settings.get("ops_safe_key").is_empty()
-                || settings.get("ops_approval_key").is_empty()
+            if !standing
+                && (body.get("board").is_some()
+                    || settings.get("ops_safe_key").is_empty()
+                    || settings.get("ops_approval_key").is_empty())
             {
                 return Err("Provision the separate safe and approval keys first".into());
             }
-            let (not_before_ms, mut expires_ms) = window(now, settings.get("ops_quiet_utc"))?;
+            let (not_before_ms, mut expires_ms) = if standing {
+                (now, now.saturating_add(30 * 60_000))
+            } else {
+                window(now, settings.get("ops_quiet_utc"))?
+            };
             if let Some(deadline) = body["expires_ms"].as_u64() {
                 expires_ms = expires_ms.min(deadline);
                 if expires_ms <= not_before_ms {
@@ -155,7 +167,11 @@ pub fn api<S: KvStore>(
                         .chars()
                         .take(256)
                         .collect(),
-                    approved_by: String::new(),
+                    approved_by: if standing {
+                        "configuration".into()
+                    } else {
+                        String::new()
+                    },
                     approval_account,
                     approval_instance,
                     reply_to,
@@ -330,13 +346,16 @@ fn perform(
     Ok(())
 }
 
-/// A trend may prepare a review, never approve one. Keep completed records for
-/// review instead of generating an endless sequence of proposals from one sample.
+/// Configured boards have standing authority; legacy boards prepare a review.
+/// Cooldowns and sample identities prevent repeated restarts from one reading.
 pub fn suggest<S: KvStore>(shared: &Arc<Mutex<Service<S>>>, now: Option<u64>) {
     let Some(now) = now else {
         return;
     };
     let mut svc = shared.lock().unwrap();
+    if suggest_configured(&mut svc, now) {
+        return;
+    }
     if svc.sre_action.is_some() {
         return;
     }
@@ -380,6 +399,88 @@ pub fn suggest<S: KvStore>(shared: &Arc<Mutex<Service<S>>>, now: Option<u64>) {
             "evidence": format!("Heap falling {:.1} KiB/h; estimated warning threshold at {}. This is an estimate, not a confirmed future outage.", -trend.bytes_per_hour / 1024.0, crate::tz::iso(trend.estimated_floor_ms))}),
         Some(now),
     );
+}
+
+/// Standing permission authorizes only the installed planned-restart rule.
+/// Evaluate all configured boards; serialize execution, not authorization.
+fn suggest_configured<S: KvStore>(svc: &mut Service<S>, now: u64) -> bool {
+    let Ok(rows) = permissions::load(&svc.store) else {
+        return true;
+    };
+    if rows.is_empty() {
+        return false;
+    }
+    if rows.iter().any(|p| {
+        p.last_attempt
+            .is_some_and(|at| now.saturating_sub(at) < 5 * 60_000)
+    }) {
+        return true;
+    }
+    if svc.sre_action.as_ref().is_some_and(|p| {
+        matches!(
+            p.stage.as_str(),
+            "new" | "checking" | "pending" | "approved" | "executing"
+        ) && (p.expires_ms > now || matches!(p.stage.as_str(), "checking" | "executing"))
+    }) {
+        return true;
+    }
+    let Some(i) = svc.index("sre") else {
+        return true;
+    };
+    if !svc.records[i].config.enabled {
+        return true;
+    }
+    if svc.records[i]
+        .state
+        .get("ops_observations")
+        .is_some_and(|s| s.contains("Shared outage suspected:"))
+    {
+        return true;
+    }
+    let Some(raw) = svc.records[i]
+        .state
+        .get("heap_trends")
+        .filter(|s| s.len() <= 4096)
+    else {
+        return true;
+    };
+    let Ok(trends) = serde_json::from_str::<Vec<super::sre_trends::Trend>>(raw) else {
+        return true;
+    };
+    for p in rows {
+        if permissions::authorized(svc, &p.board).is_none()
+            || p.last_attempt
+                .is_some_and(|at| now.saturating_sub(at) < permissions::COOLDOWN)
+        {
+            continue;
+        }
+        let host = p.board.strip_prefix("https://").unwrap_or("");
+        let Some(t) = trends.iter().find(|t| {
+            t.host == host
+                && t.bytes_per_hour < 0.0
+                && t.observed_ms <= now
+                && now - t.observed_ms <= 15 * 60_000
+                && t.observed_ms > p.sample
+                && t.estimated_floor_ms > now.saturating_add(15 * 60_000)
+        }) else {
+            continue;
+        };
+        // Persist a cooldown before scheduling, so a crash cannot reschedule the sample.
+        if permissions::record(&mut svc.store, &p.board, now, t.observed_ms, false).is_err() {
+            return true;
+        }
+        let req = Request::new("POST", "/api/v1/bots/sre/actions/propose");
+        let _ = api(
+            svc,
+            &req,
+            &json!({"board": p.board,
+            "expires_ms": t.estimated_floor_ms.saturating_sub(5 * 60_000),
+            "evidence": "Fresh collector measurements predict falling heap. Restart authorized by this board's saved configuration."}),
+            Some(now),
+        );
+        return true;
+    }
+    true
 }
 
 fn approves(item: &Pending, status: &crate::mastodon::Status) -> bool {
@@ -487,13 +588,25 @@ pub fn tick<S: KvStore>(
             return false;
         }
         let settings = svc.settings(i);
-        if !checking && (!svc.records[i].config.enabled || !settings.yes("ops_enabled")) {
+        let standing = item.approved_by == "configuration";
+        let permission = permissions::authorized(&svc, &item.board);
+        if standing && (permission.is_none() || !svc.records[i].config.enabled) {
+            item.stage = "cancelled".into();
+            item.summary = "Restart permission removed, paused, or SRE disabled".into();
+            let _ = save(&mut svc, item);
             return false;
         }
-        if normalize_instance(settings.get("ops_board"))
-            .ok()
-            .as_deref()
-            != Some(&item.board)
+        if !standing
+            && !checking
+            && (!svc.records[i].config.enabled || !settings.yes("ops_enabled"))
+        {
+            return false;
+        }
+        if !standing
+            && normalize_instance(settings.get("ops_board"))
+                .ok()
+                .as_deref()
+                != Some(&item.board)
         {
             return false;
         }
@@ -510,6 +623,14 @@ pub fn tick<S: KvStore>(
             return false;
         }
         item.stage = if checking { "checking" } else { "executing" }.into();
+        // Fail closed across lost replies/reboots. Success clears this pause;
+        // an uncertain outcome requires inspection, never a second reboot.
+        if standing && !checking {
+            let p = permission.as_ref().unwrap();
+            if permissions::record(&mut svc.store, &item.board, now, p.sample, true).is_err() {
+                return false;
+            }
+        }
         if save(&mut svc, item.clone()).is_err() {
             return false;
         }
@@ -521,8 +642,16 @@ pub fn tick<S: KvStore>(
             .collect();
         (
             item,
-            settings.get("ops_safe_key").to_string(),
-            settings.get("ops_approval_key").to_string(),
+            permission
+                .as_ref()
+                .filter(|_| standing)
+                .map(|p| p.safe_key.clone())
+                .unwrap_or_else(|| settings.get("ops_safe_key").to_string()),
+            permission
+                .as_ref()
+                .filter(|_| standing)
+                .map(|p| p.approval_key.clone())
+                .unwrap_or_else(|| settings.get("ops_approval_key").to_string()),
             checking,
             targets,
         )
@@ -567,8 +696,21 @@ pub fn tick<S: KvStore>(
     let mut next = item;
     match result {
         Ok(()) => {
-            next.stage = if checking { "pending" } else { "accepted" }.into();
-            next.summary = if checking { "Dry run passed. Restart loses volatile state and interrupts service. Approve only for the displayed UTC window." } else { "Board accepted the planned restart; verify its health and reset reason after it returns" }.into();
+            let standing = next.approved_by == "configuration";
+            next.stage = if checking && standing {
+                "approved"
+            } else if checking {
+                "pending"
+            } else {
+                "accepted"
+            }
+            .into();
+            next.summary = if checking && standing { "Dry run passed. Restart authorized by saved board configuration." }
+                else if checking { "Dry run passed. Restart loses volatile state and interrupts service. Approve only for the displayed UTC window." }
+                else { "Board accepted the planned restart; verify its health and reset reason after it returns" }.into();
+            if standing {
+                next.code.clear();
+            }
         }
         Err(e) => {
             next.stage = if checking { "failed" } else { "uncertain" }.into();
@@ -577,6 +719,13 @@ pub fn tick<S: KvStore>(
         }
     }
     let mut svc = shared.lock().unwrap();
+    if next.approved_by == "configuration" && next.stage == "accepted" {
+        if let Ok(rows) = permissions::load(&svc.store) {
+            if let Some(p) = rows.iter().find(|p| p.board == next.board) {
+                let _ = permissions::record(&mut svc.store, &next.board, now, p.sample, false);
+            }
+        }
+    }
     // If persistence fails, the already durable executing/checking marker
     // remains; neither a later tick nor a reboot can repeat the network action.
     let _ = save(&mut svc, next);
@@ -615,6 +764,148 @@ mod tests {
     fn dry_run(http: &mut Scripted) {
         http.answer(200, json!({"schema":"miniframework.actions/1","actions":[{"id":"restart-planned","risk":"disruptive","needs_approval":true,"params":"EmptyParams"}]}));
         http.answer(200, json!({"outcome":"dry-run; nothing executed"}));
+    }
+    fn configured() -> Arc<Mutex<Service<crate::store::MemStore>>> {
+        let shared = prepared();
+        let mut s = shared.lock().unwrap();
+        s.sre_action = None;
+        s.records[0]
+            .settings
+            .insert("ops_enabled".into(), "no".into());
+        s.records[0].settings.insert(
+            "targets".into(),
+            "https://one.local\nhttps://two.local".into(),
+        );
+        for board in ["https://one.local", "https://two.local"] {
+            assert_eq!(
+                permissions::api(
+                    &mut s,
+                    "PATCH",
+                    &json!({"board":board,"safe_key":"SAFE","approval_key":"ADMIN","enabled":true})
+                )
+                .status,
+                200
+            );
+        }
+        s.records[0].state.insert("heap_trends".into(), json!([
+            {"host":"one.local","bytes_per_hour":-1000.0,"floor_bytes":8000.0,"observed_ms":NOW,"estimated_floor_ms":NOW+3_600_000},
+            {"host":"two.local","bytes_per_hour":-1000.0,"floor_bytes":8000.0,"observed_ms":NOW,"estimated_floor_ms":NOW+3_600_000}
+        ]).to_string());
+        drop(s);
+        shared
+    }
+    #[test]
+    fn configured_boards_execute_without_manual_approval_and_rotate_after_cooldown() {
+        let shared = configured();
+        suggest(&shared, Some(NOW));
+        assert_eq!(
+            shared.lock().unwrap().sre_action.as_ref().unwrap().board,
+            "https://one.local"
+        );
+        let mut http = Scripted::default();
+        dry_run(&mut http);
+        assert!(tick(&shared, &mut http, Some(NOW)));
+        assert_eq!(
+            shared.lock().unwrap().sre_action.as_ref().unwrap().stage,
+            "approved"
+        );
+        http.answer(200, json!({}));
+        http.answer(200, json!({}));
+        dry_run(&mut http);
+        http.answer(
+            200,
+            json!({"schema":"miniframework.health/1","status":"warn"}),
+        );
+        http.answer(200, json!({"token":"0123456789abcdef0123456789abcdef"}));
+        http.answer(200, json!({"outcome":"accepted"}));
+        assert!(tick(&shared, &mut http, Some(NOW)));
+        assert_eq!(
+            shared.lock().unwrap().sre_action.as_ref().unwrap().stage,
+            "accepted"
+        );
+        suggest(&shared, Some(NOW + 1));
+        assert_eq!(
+            shared.lock().unwrap().sre_action.as_ref().unwrap().board,
+            "https://one.local"
+        );
+        suggest(&shared, Some(NOW + 300_001));
+        assert_eq!(
+            shared.lock().unwrap().sre_action.as_ref().unwrap().board,
+            "https://two.local"
+        );
+        let sent = http.sent.lock().unwrap();
+        assert!(sent
+            .iter()
+            .filter(|r| r.url.starts_with("https://two.local"))
+            .all(|r| !r.headers.iter().any(|(k, _)| k == "Authorization")));
+    }
+    #[test]
+    fn disabling_permissions_between_dry_run_and_execution_cancels_without_network() {
+        let shared = configured();
+        suggest(&shared, Some(NOW));
+        let mut http = Scripted::default();
+        dry_run(&mut http);
+        assert!(tick(&shared, &mut http, Some(NOW)));
+        assert_eq!(
+            permissions::api(&mut shared.lock().unwrap(), "PATCH", &json!({"all":false})).status,
+            200
+        );
+        let count = http.sent.lock().unwrap().len();
+        assert!(!tick(&shared, &mut http, Some(NOW)));
+        assert_eq!(http.sent.lock().unwrap().len(), count);
+        assert_eq!(
+            shared.lock().unwrap().sre_action.as_ref().unwrap().stage,
+            "cancelled"
+        );
+    }
+    #[test]
+    fn uncertain_configured_restart_stays_paused_after_reload_and_bulk_enable() {
+        let shared = configured();
+        suggest(&shared, Some(NOW));
+        let mut http = Scripted::default();
+        dry_run(&mut http);
+        assert!(tick(&shared, &mut http, Some(NOW)));
+        http.answer(200, json!({}));
+        http.answer(200, json!({}));
+        dry_run(&mut http);
+        http.answer(
+            200,
+            json!({"schema":"miniframework.health/1","status":"warn"}),
+        );
+        http.answer(200, json!({"token":"0123456789abcdef0123456789abcdef"}));
+        http.fail("lost response");
+        assert!(tick(&shared, &mut http, Some(NOW)));
+        let mut s = shared.lock().unwrap();
+        permissions::api(&mut s, "PATCH", &json!({"all":true}));
+        assert!(permissions::load(&s.store).unwrap()[0].paused);
+        assert!(permissions::authorized(&s, "https://one.local").is_none());
+        assert_eq!(load(&s.store).unwrap().unwrap().stage, "uncertain");
+    }
+    #[test]
+    fn no_trigger_from_stale_metrics_disabled_bot_or_shared_outage() {
+        for reason in ["stale", "disabled", "outage"] {
+            let shared = configured();
+            {
+                let mut s = shared.lock().unwrap();
+                if reason == "disabled" {
+                    s.records[0].config.enabled = false;
+                }
+                if reason == "outage" {
+                    s.records[0]
+                        .state
+                        .insert("ops_observations".into(), "Shared outage suspected:".into());
+                }
+            }
+            suggest(
+                &shared,
+                Some(if reason == "stale" {
+                    NOW + 900_001
+                } else {
+                    NOW
+                }),
+            );
+            assert!(shared.lock().unwrap().sre_action.is_none(), "{reason}");
+        }
     }
     #[test]
     fn approval_is_durable_single_use_and_lost_execution_response_is_not_retried() {

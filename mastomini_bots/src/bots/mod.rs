@@ -16,6 +16,7 @@
 
 use crate::bot::Bot;
 
+pub mod booster;
 mod daily_prompt;
 pub mod feeds;
 pub mod fishtank;
@@ -28,12 +29,15 @@ pub mod shoebox;
 pub mod sre;
 pub mod sre_actions;
 pub mod sre_admin;
+mod sre_confirm;
 pub mod sre_findings;
 pub mod sre_history;
 pub mod sre_issues;
+pub mod sre_permissions;
 pub mod sre_trends;
 mod story;
 pub mod trader;
+mod us_holidays;
 
 pub fn all() -> Vec<Box<dyn Bot>> {
     vec![
@@ -56,6 +60,7 @@ pub fn all() -> Vec<Box<dyn Bot>> {
         Box::new(nana_news::NanaNews),
         Box::new(sre::Sre),
         Box::new(feeds::Feeds),
+        Box::new(booster::Booster),
         // Six traders: each its own NanaCoin bot member, key and strategy.
         Box::new(trader::Trader {
             id: "trader_1",

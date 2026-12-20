@@ -79,7 +79,7 @@ coverage:
 # syntax errors in scripts that only run against real hardware.
 scripts-check:
 	$(UV) run --project $(CLIENTTESTS) python -m py_compile scripts/board.py scripts/install.py \
-	  scripts/deploy.py scripts/boot-log.py scripts/probe-board.py scripts/firmware-image.py scripts/setup-nanacoin.py
+  scripts/deploy.py scripts/relayout.py scripts/credential-inventory.py scripts/boot-log.py scripts/probe-board.py scripts/firmware-image.py scripts/setup-nanacoin.py
 	$(UV) run --no-build scripts/setup-nanacoin.py --help >/dev/null
 	$(UV) run --no-build --with httpx2==2.0.0 python scripts/test_setup_nanacoin.py
 	for f in scripts/*.sh; do bash -n "$$f"; done
@@ -128,3 +128,7 @@ boot-log:
 
 probe-board:
 	$(UV) run --project $(CLIENTTESTS) python scripts/probe-board.py --address "$(ADDRESS)"
+
+.PHONY: credential-inventory
+credential-inventory:
+	$(UV) run --project $(CLIENTTESTS) python scripts/credential-inventory.py "$(BACKUP)" $(VERIFY)

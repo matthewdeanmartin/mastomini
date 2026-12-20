@@ -5,6 +5,7 @@ import { Api, describe } from '../api/api';
 interface History {
   hosts: string[];
   days: { day: number; at_ms: number; statuses: string }[];
+  events?: { at_ms: number; host: string; check: string; status: string; detail: string; last_ok_ms?: number }[];
 }
 
 @Component({
@@ -17,6 +18,16 @@ interface History {
     @if (error()) { <p class="error">{{ error() }}</p> }
     @if (adminDigest()) { <p class="small">Last completed weekly digest: {{ adminDigest() }}</p> }
     @if (history(); as h) {
+      <h3>Recent events</h3>
+      <p class="muted small">Up to 16 recent changes, sharing the daily history's small storage budget.
+        Pending means one bad reading; confirmed means two. Clearing waits for a second healthy reading.
+        Older events are replaced as space fills. Times are observations, not exact outage boundaries.</p>
+      @for (event of h.events ?? []; track $index) {
+        <p><strong>{{ event.at_ms | date:'MMM d, HH:mm:ss':'UTC' }} UTC · {{ event.host }}</strong><br>
+          {{ event.check }} · {{ event.status }}: {{ event.detail }}
+          @if (event.last_ok_ms) { <br><span class="small">Previous successful probe: {{ event.last_ok_ms | date:'MMM d, HH:mm:ss':'UTC' }} UTC</span> }
+        </p>
+      } @empty { <p>No recent events recorded.</p> }
       <p class="muted small">Latest observation per UTC day, including runs whose posts failed.
         Missing observations are unknown. Connection checks do not record history.</p>
       @if (h.days.length) {

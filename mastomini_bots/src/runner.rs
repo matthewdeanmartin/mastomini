@@ -2,7 +2,7 @@
 //! due jobs under the lock, run them without it, report under it again.
 
 use crate::mastodon::HttpClient;
-use crate::service::{execute, Service};
+use crate::service::{execute_checkpointed, Service};
 use crate::store::KvStore;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -26,7 +26,12 @@ pub fn tick<S: KvStore>(
     };
     for job in &jobs {
         let started = now().unwrap_or(job.slot_ms);
-        let outcome = execute(&bots, job, http, started);
+        let mut checkpoint = |state: &std::collections::BTreeMap<String, String>| {
+            svc.lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .checkpoint(job, state)
+        };
+        let outcome = execute_checkpointed(&bots, job, http, started, Some(&mut checkpoint));
         let finished = now().unwrap_or(started);
         svc.lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -82,6 +87,7 @@ mod tests {
                 .unwrap_or(0)
                 + 1;
             run.state.insert("count".into(), count.to_string());
+            run.checkpoint().unwrap();
             run.http
                 .send(&HttpRequest {
                     method: "GET",
@@ -100,6 +106,13 @@ mod tests {
                 self.0.try_lock().is_ok(),
                 "Network I/O must not hold the admin API lock"
             );
+            let svc = self.0.lock().unwrap();
+            let reopened = Service::open(svc.store.clone(), vec![Box::new(Counter)]).unwrap();
+            assert_eq!(
+                reopened.records[0].state["count"], "1",
+                "checkpoint must be durable before network I/O"
+            );
+            drop(svc);
             Ok(HttpResponse {
                 headers: Vec::new(),
                 status: 200,

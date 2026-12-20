@@ -31,7 +31,7 @@ fn lookup_and_batch_queries_reject_remote_or_malformed_accounts() {
         assert_eq!(r.status, 200);
         assert_eq!(r.json_body()["id"], bob_id);
     }
-    for acct in ["bob@elsewhere.test", "missing", ""] {
+    for acct in ["bob@elsewhere.test", "missing@mock.local", "missing", ""] {
         assert_eq!(
             s.get(
                 &format!("/api/v1/accounts/lookup?acct={acct}"),

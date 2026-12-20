@@ -200,7 +200,7 @@ firmware-takeover:
 	$(TAKEOVER) bash scripts/build-esp32.sh
 
 deploy-takeover:
-	$(TAKEOVER) bash scripts/deploy.sh "$(PORT)"
+	$(TAKEOVER) MASTOMINI_EXPECTED_MAC=e8:f6:0a:e3:6f:a2 bash scripts/deploy.sh "$(PORT)"
 
 move-export:
 	$(UV) run --project loadtests python loadtests/household_move.py export --address "$(ADDRESS)"

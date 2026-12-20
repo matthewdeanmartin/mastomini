@@ -21,6 +21,7 @@ pub mod remote;
 pub mod remote_search;
 mod scheduled;
 mod setup;
+mod shoji;
 mod social;
 mod statuses;
 pub mod time;
@@ -353,6 +354,7 @@ fn route<S: Store>(c: &mut Call<'_, S>, seg: &[&str]) -> Option<Reply> {
         )
         | (_, ["api", "v1", "custom_emojis"]) => return instance::route(c, method, seg),
         (_, ["oauth", ..]) | (_, ["api", "v1", "apps", ..]) => return oauth::route(c, method, seg),
+        ("GET", ["api", "v1", "shoji"]) => shoji::screen(c),
         (_, ["app", ..]) => Ok(crate::web::serve(c.req)),
         (_, ["ca" | "ca.pem" | "trust"]) => return trust::route(c, method, seg),
         (_, [] | ["setup", ..]) => return setup::route(c, method, seg),

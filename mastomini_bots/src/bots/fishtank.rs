@@ -99,73 +99,240 @@ impl Bot for FishTank {
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
+// Only visible cells persist between turns. Randomness is derived from the grid.
+const WIDTH: usize = 8;
+const HEIGHT: usize = 5;
+const AIR: char = '　';
+const WATER: char = '🟦';
+const FRESH: char = '🫧';
+const FADED: char = '🔹';
+const DIRECTIONS: [(i32, i32); 4] = [(1, 0), (0, 1), (-1, 0), (0, -1)];
+type Pos = (usize, usize);
+
+fn creature(c: char) -> bool {
+    matches!(c, '🐟' | '🐠' | '🐡' | '🦐' | '🦈' | '🐋' | '🐙' | '🦀')
+}
+fn small(c: char) -> bool {
+    matches!(c, '🐟' | '🐠' | '🐡' | '🦐')
+}
+fn random(rng: &mut u64, n: usize) -> usize {
+    *rng = rng
+        .wrapping_mul(6364136223846793005)
+        .wrapping_add(1442695040888963407);
+    ((*rng >> 32) as usize) % n
+}
+fn distance(a: Pos, b: Pos) -> i32 {
+    a.0.abs_diff(b.0) as i32 + a.1.abs_diff(b.1) as i32
+}
+fn neighbor(p: Pos, d: (i32, i32)) -> Option<Pos> {
+    let (x, y) = (p.0 as i32 + d.0, p.1 as i32 + d.1);
+    ((0..WIDTH as i32).contains(&x) && (0..HEIGHT as i32).contains(&y))
+        .then_some((x as usize, y as usize))
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct Tank {
-    rng: u64,
-    fish: [(i32, i32); 4],
+    cells: [[char; WIDTH]; HEIGHT],
 }
 impl Tank {
-    fn random(&mut self) -> u32 {
-        // Explicit arithmetic, stable across Rust versions and platforms.
-        self.rng = self
-            .rng
-            .wrapping_mul(6364136223846793005)
-            .wrapping_add(1442695040888963407);
-        (self.rng >> 32) as u32
-    }
     fn new(seed: u32) -> Self {
         let mut tank = Self {
-            rng: u64::from(seed),
-            fish: [(-1, -1); 4],
+            cells: [[WATER; WIDTH]; HEIGHT],
         };
-        for i in 0..4 {
+        tank.cells[0] = [AIR; WIDTH];
+        let mut rng = u64::from(seed);
+        for fish in ['🐟', '🐠', '🐡', '🦐', '🦈', '🐋', '🐙', '🦀'] {
             loop {
-                let pos = ((tank.random() % 8) as i32, (tank.random() % 4) as i32);
-                if !tank.fish.contains(&pos) {
-                    tank.fish[i] = pos;
+                let (x, y) = (random(&mut rng, WIDTH), random(&mut rng, HEIGHT - 1) + 1);
+                if tank.cells[y][x] == WATER {
+                    tank.cells[y][x] = fish;
                     break;
                 }
             }
         }
         tank
     }
+    fn occupants(&self) -> Vec<(Pos, char)> {
+        self.cells
+            .iter()
+            .enumerate()
+            .flat_map(|(y, row)| {
+                row.iter()
+                    .enumerate()
+                    .filter_map(move |(x, &c)| creature(c).then_some(((x, y), c)))
+            })
+            .collect()
+    }
     fn step(&mut self) {
-        for i in 0..4 {
-            let (dx, dy) = match self.random() % 4 {
-                0 => (1, 0),
-                1 => (-1, 0),
-                2 => (0, 1),
-                _ => (0, -1),
+        let before = self.clone();
+        let mut rng = 14695981039346656037u64;
+        for c in before.cells.iter().flatten() {
+            rng = (rng ^ u64::from(*c as u32)).wrapping_mul(1099511628211);
+        }
+        for c in self.cells.iter_mut().flatten() {
+            *c = match *c {
+                FRESH => FADED,
+                FADED => WATER,
+                c => c,
             };
-            let (x, y) = self.fish[i];
-            let nx = if (0..8).contains(&(x + dx)) {
-                x + dx
-            } else {
-                x - dx
-            };
-            let ny = if (0..4).contains(&(y + dy)) {
-                y + dy
-            } else {
-                y - dy
-            };
-            if !self.fish.contains(&(nx, ny)) {
-                self.fish[i] = (nx, ny);
+        }
+        // Temporary work list: a creature gets one turn, and newborns wait.
+        let mut actors = before.occupants();
+        for i in (1..actors.len()).rev() {
+            let j = random(&mut rng, i + 1);
+            actors.swap(i, j);
+        }
+        let mut eaten = Vec::new();
+        let mut births = 0;
+        for (start, kind) in actors {
+            if eaten.contains(&start) {
+                continue;
             }
+            let mut pos = start;
+            let nearest = before
+                .occupants()
+                .into_iter()
+                .filter(|(p, c)| {
+                    *p != start
+                        && if kind == '🐋' {
+                            *c == '🐙'
+                        } else {
+                            small(*c)
+                        }
+                })
+                .map(|(p, _)| p)
+                .min_by_key(|p| distance(start, *p));
+            let shark = before
+                .occupants()
+                .into_iter()
+                .find(|(_, c)| *c == '🦈')
+                .map(|(p, _)| p);
+            // Choose a motivation for this swim. Nothing is stored off-board.
+            let (target, flee) = if small(kind) {
+                match random(&mut rng, 3) {
+                    0 => (shark, true),
+                    1 => (nearest, false),
+                    _ => (Some(([1, 4, 6][random(&mut rng, 3)], HEIGHT - 1)), false),
+                }
+            } else if kind == '🐋' && random(&mut rng, 2) == 0 {
+                // At the surface, the breathing motivation becomes a dive.
+                let y = if start.1 == 0 || random(&mut rng, 4) == 0 {
+                    HEIGHT - 1
+                } else {
+                    0
+                };
+                (Some((start.0, y)), false)
+            } else if matches!(kind, '🦀' | '🐙') && random(&mut rng, 4) != 0 {
+                let x = if start.0 < WIDTH / 2 { WIDTH - 1 } else { 0 };
+                (Some((x, HEIGHT - 1)), false)
+            } else {
+                (nearest, false)
+            };
+            // Bubbles suggest a heading; overwritten trails lose that hint.
+            let mut heading = DIRECTIONS.into_iter().find(|&(dx, dy)| {
+                neighbor(start, (-dx, -dy)).is_some_and(|(x, y)| before.cells[y][x] == FRESH)
+            });
+            let speed = if start.1 == 0 {
+                1
+            } else {
+                match kind {
+                    '🦈' => 3,
+                    '🐠' | '🐋' => 2,
+                    _ => 1,
+                }
+            };
+            let mut visited = vec![start];
+            for _ in 0..speed {
+                let biased = random(&mut rng, 5) != 0;
+                let mut choices = Vec::new();
+                for d in DIRECTIONS {
+                    let Some(next) = neighbor(pos, d) else {
+                        continue;
+                    };
+                    if (next.1 == 0 && !matches!(kind, '🐟' | '🐠' | '🐡' | '🦈' | '🐋'))
+                        || (pos.1 == 0 && d != (0, 1))
+                        || visited.contains(&next)
+                    {
+                        continue;
+                    }
+                    let occupant = self.cells[next.1][next.0];
+                    if creature(occupant) && !(kind == '🦈' && small(occupant)) {
+                        continue;
+                    }
+                    let mut score = random(&mut rng, 4) as i32;
+                    if biased {
+                        let target = if kind == '🦈' {
+                            self.occupants()
+                                .into_iter()
+                                .filter(|(_, c)| small(*c))
+                                .map(|(p, _)| p)
+                                .min_by_key(|p| distance(pos, *p))
+                        } else {
+                            target
+                        };
+                        if let Some(t) = target {
+                            let change = distance(pos, t) - distance(next, t);
+                            score += if flee { -change * 12 } else { change * 12 };
+                        }
+                        if heading == Some(d) {
+                            score += 5;
+                        }
+                        // Encourage leaving side walls instead of perimeter laps.
+                        if (pos.0 == 0 && d.0 == 1) || (pos.0 == WIDTH - 1 && d.0 == -1) {
+                            score += 6;
+                        }
+                    }
+                    choices.push((score, next, d));
+                }
+                let Some((_, next, d)) = choices.into_iter().max_by_key(|c| c.0) else {
+                    break;
+                };
+                if kind == '🦈' && small(self.cells[next.1][next.0]) {
+                    eaten.push(next);
+                    births += 1;
+                }
+                self.cells[pos.1][pos.0] = if pos.1 == 0 { AIR } else { FRESH };
+                self.cells[next.1][next.0] = kind;
+                pos = next;
+                visited.push(pos);
+                heading = Some(d);
+                if pos.1 == 0 {
+                    break;
+                }
+            }
+        }
+        for _ in 0..births {
+            let parents: Vec<_> = self
+                .occupants()
+                .into_iter()
+                .filter(|(_, c)| small(*c))
+                .collect();
+            // One shark takes at most three steps; four small fish start each turn.
+            let (parent, kind) = parents[random(&mut rng, parents.len())];
+            let mut empty = Vec::new();
+            for y in 1..HEIGHT {
+                for x in 0..WIDTH {
+                    if !creature(self.cells[y][x]) {
+                        empty.push((distance(parent, (x, y)), random(&mut rng, 100), (x, y)));
+                    }
+                }
+            }
+            let (_, _, (x, y)) = empty.into_iter().min().expect("tank has free cells");
+            self.cells[y][x] = kind;
         }
     }
     fn render(&self, seed: u32, day: u32) -> String {
-        let mut text = format!("Tank day {day} · seed {seed}\n🟫🟫🟫🟫🟫🟫🟫🟫🟫🟫\n");
-        for y in 0..4 {
+        let mut text = format!(
+            "Tank day {day} · seed {seed}
+"
+        );
+        for row in self.cells {
             text.push('🟫');
-            for x in 0..8 {
-                text.push(
-                    self.fish
-                        .iter()
-                        .position(|p| *p == (x, y))
-                        .map_or('🟦', |i| ['🐟', '🐠', '🐡', '🦐'][i]),
-                );
-            }
-            text.push_str("🟫\n");
+            text.extend(row);
+            text.push_str(
+                "🟫
+",
+            );
         }
         text.push_str("🟫🪨🌿🪨🪨🌿🪨🌿🪨🟫");
         text
@@ -176,6 +343,122 @@ impl Tank {
 mod tests {
     use super::*;
     #[test]
+    fn open_air_row_only_allows_jumpers_and_they_return_to_water() {
+        let mut tank = Tank::new(42);
+        assert_eq!(tank.cells[0], [AIR; WIDTH]);
+        assert_eq!(
+            tank.render(42, 0).lines().nth(1).unwrap(),
+            format!("🟫{}🟫", AIR.to_string().repeat(WIDTH))
+        );
+        let mut jumped = false;
+        for _ in 0..300 {
+            tank.step();
+            for c in tank.cells[0] {
+                assert!(matches!(c, AIR | '🐟' | '🐠' | '🐡' | '🦈' | '🐋'));
+                jumped |= creature(c);
+            }
+        }
+        assert!(jumped);
+        for kind in ['🐟', '🐠', '🐡', '🦈', '🐋'] {
+            let mut tank = Tank {
+                cells: [[WATER; WIDTH]; HEIGHT],
+            };
+            tank.cells[0] = [AIR; WIDTH];
+            tank.cells[0][3] = kind;
+            tank.step();
+            assert_eq!(tank.cells[0][3], AIR);
+            assert_eq!(tank.cells[1][3], kind);
+        }
+    }
+    #[test]
+    fn visible_grid_is_all_the_state_and_trails_expire() {
+        let mut live = Tank::new(42);
+        for day in 1..=50 {
+            live.step();
+            let post = live.render(42, day);
+            let mut restored = Tank {
+                cells: [[WATER; WIDTH]; HEIGHT],
+            };
+            for (y, row) in post.lines().skip(1).take(HEIGHT).enumerate() {
+                for (x, c) in row.chars().skip(1).take(WIDTH).enumerate() {
+                    restored.cells[y][x] = c;
+                }
+            }
+            assert_eq!(restored, live);
+            restored.step();
+            let mut next = live.clone();
+            next.step();
+            assert_eq!(restored, next);
+        }
+        let mut empty = Tank {
+            cells: [[WATER; WIDTH]; HEIGHT],
+        };
+        empty.cells[1][1] = FRESH;
+        empty.step();
+        assert_eq!(empty.cells[1][1], FADED);
+        empty.step();
+        assert_eq!(empty.cells[1][1], WATER);
+    }
+
+    #[test]
+    fn different_speeds_leave_visible_paths() {
+        for (kind, speed) in [('🐟', 1), ('🐠', 2), ('🦈', 3)] {
+            let mut tank = Tank {
+                cells: [[WATER; WIDTH]; HEIGHT],
+            };
+            tank.cells[3][3] = kind;
+            tank.step();
+            assert_eq!(tank.occupants().len(), 1);
+            assert_eq!(
+                tank.cells.iter().flatten().filter(|&&c| c == FRESH).count(),
+                speed
+            );
+            assert_ne!(tank.cells[3][3], kind);
+        }
+    }
+
+    #[test]
+    fn predation_replenishes_population_and_edges_are_not_traps() {
+        let mut reproduced = false;
+        let mut surfaced_then_dived = false;
+        let mut left_side = false;
+        let mut crab_bottom = 0;
+        let mut crab_total = 0;
+        for seed in 0..32 {
+            let mut tank = Tank::new(seed);
+            for _ in 0..100 {
+                let before = tank.occupants();
+                tank.step();
+                let after = tank.occupants();
+                assert_eq!(after.len(), 8, "seed {seed}");
+                assert_eq!(after.iter().filter(|(_, c)| small(*c)).count(), 4);
+                for c in ['🦈', '🐋', '🐙', '🦀'] {
+                    assert_eq!(after.iter().filter(|(_, k)| *k == c).count(), 1);
+                }
+                reproduced |= ['🐟', '🐠', '🐡', '🦐']
+                    .iter()
+                    .any(|c| after.iter().filter(|(_, k)| k == c).count() > 1);
+                let old_whale = before.iter().find(|(_, c)| *c == '🐋').unwrap().0;
+                let new_whale = after.iter().find(|(_, c)| *c == '🐋').unwrap().0;
+                surfaced_then_dived |= old_whale.1 == 0 && new_whale.1 > 0;
+                left_side |= (old_whale.0 == 0 || old_whale.0 == WIDTH - 1)
+                    && (1..WIDTH - 1).contains(&new_whale.0);
+                let old_crab = before.iter().find(|(_, c)| *c == '🦀').unwrap().0;
+                let new_crab = after.iter().find(|(_, c)| *c == '🦀').unwrap().0;
+                if old_crab.1 == HEIGHT - 1 {
+                    crab_total += 1;
+                    crab_bottom += usize::from(new_crab.1 == HEIGHT - 1);
+                }
+                assert!(tank.render(seed, 100001).chars().count() <= 140);
+            }
+        }
+        assert!(reproduced);
+        assert!(surfaced_then_dived);
+        assert!(left_side);
+        assert!(crab_bottom * 100 / crab_total > 65);
+    }
+
+    #[test]
     fn replay_matches_uninterrupted_simulation_and_preserves_fish() {
         let mut live = Tank::new(42);
         for day in 1..=100 {
@@ -185,15 +468,9 @@ mod tests {
                 replay.step();
             }
             assert_eq!(replay, live);
-            assert!(live
-                .fish
-                .iter()
-                .all(|(x, y)| (0..8).contains(x) && (0..4).contains(y)));
+            assert_eq!(live.occupants().len(), 8);
             assert_eq!(
-                live.fish
-                    .iter()
-                    .collect::<std::collections::HashSet<_>>()
-                    .len(),
+                live.occupants().iter().filter(|(_, c)| small(*c)).count(),
                 4
             );
             assert!(live.render(42, day).chars().count() <= 140);

@@ -3,8 +3,8 @@
 Writes ONLY the application at 0x10000 (and blanks otadata, so it boots), after checking that the board has
 exactly the mastomini-bots partition layout and is not a mastomini board.
 The bots' settings, API keys and memory (the `store` NVS partition), Wi-Fi
-config, bootloader and partition table are never written. No erase, no
-recovery, no serial monitor.
+config, bootloader and partition table are never written. Only boot-selection
+metadata is erased; no data partition is erased.
 """
 import argparse
 import pathlib
@@ -25,7 +25,7 @@ def main():
     if image.read_bytes()[:1] != b'\xe9':
         parser.error('Not an Espressif application image')
     print(f'Plan: check that the board on {args.port} is a mastomini-bots board (not mastomini), '
-          f'then write {image} at 0x10000 only.')
+          f'then erase otadata and write {image} at 0x10000.')
     print('Bot settings, API keys, Wi-Fi config, bootloader and partition table will not be written.')
     if args.dry_run:
         return

@@ -97,6 +97,9 @@ pub trait Bot: Send + Sync {
     }
 }
 
+/// Durable state writer supplied by the scheduler, outside network calls.
+pub type Checkpoint<'a> = dyn FnMut(&BTreeMap<String, String>) -> Result<(), String> + 'a;
+
 /// Everything a run may use.
 pub struct Run<'a> {
     pub bot_id: &'static str,
@@ -110,6 +113,7 @@ pub struct Run<'a> {
     /// The bot's memory between runs (a cursor, a counter): flat strings,
     /// saved when the run ends, even if it fails.
     pub state: BTreeMap<String, String>,
+    pub(crate) checkpoint: Option<&'a mut Checkpoint<'a>>,
     pub(crate) http: &'a mut dyn HttpClient,
     pub(crate) instance: &'a str,
     pub(crate) token: &'a str,
@@ -137,12 +141,25 @@ impl<'a> Run<'a> {
             manual: false,
             settings,
             state: BTreeMap::new(),
+            checkpoint: None,
             http,
             instance,
             token,
             openrouter,
             log: Vec::new(),
         }
+    }
+
+    /// Persist before an external action. Missing/failed storage is fail-closed.
+    pub fn checkpoint(&mut self) -> Result<(), RunError> {
+        let save = self
+            .checkpoint
+            .as_mut()
+            .ok_or_else(|| RunError::permanent("This bot requires durable checkpoints"))?;
+        save(&self.state).map_err(|message| RunError {
+            message: format!("Checkpoint failed: {message}"),
+            retryable: true,
+        })
     }
 
     /// A line in the admin page's activity log.

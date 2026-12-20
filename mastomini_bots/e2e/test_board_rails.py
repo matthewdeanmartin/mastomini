@@ -16,7 +16,8 @@ sys.path.insert(0, str(CRATE / "scripts"))
 import board  # noqa: E402
 
 KINDS = {"app": 0, "data": 1}
-SUBTYPES = {"factory": 0x00, "nvs": 0x02, "phy": 0x01, "coredump": 0x03, "spiffs": 0x82}
+SUBTYPES = {"factory": 0x00, "nvs": 0x02, "phy": 0x01, "coredump": 0x03, "spiffs": 0x82,
+            "ota": 0x00, "ota_0": 0x10, "ota_1": 0x11}
 
 
 def layout(csv: Path) -> dict:
@@ -33,6 +34,7 @@ def layout(csv: Path) -> dict:
 
 def test_layouts_match_the_partition_tables():
     assert board.BOTS_LAYOUT == layout(CRATE / "partitions.csv")
+    assert board.BOTS_LAYOUT_V1 == layout(CRATE / "partitions-v1.csv")
     assert board.MASTOMINI_LAYOUT == layout(CRATE.parent / "mastomini_rs" / "partitions.csv")
     assert board.BOTS_LAYOUT != board.MASTOMINI_LAYOUT
 
@@ -81,6 +83,7 @@ def test_first_install_keeps_factory_usb_board_in_bootloader(tmp_path, monkeypat
     installed = False
     backed_up = False
     operations = []
+    erased = []
 
     def run(command, **kwargs):
         nonlocal connected, installed, backed_up
@@ -103,6 +106,8 @@ def test_first_install_keeps_factory_usb_board_in_bootloader(tmp_path, monkeypat
         elif operation in ("erase_region", "write_flash"):
             assert backed_up, "no writes are allowed before the full backup"
             assert not dry_run
+            if operation == "erase_region":
+                erased.append(command[command.index(operation) + 1:])
             if operation == "write_flash":
                 installed = True
         if command[command.index("--after") + 1] == "watchdog_reset":
@@ -117,6 +122,8 @@ def test_first_install_keeps_factory_usb_board_in_bootloader(tmp_path, monkeypat
         assert connected
     else:
         assert operations == ["read_mac", "read_flash", "read_flash",
-                              "erase_region", "erase_region", "erase_region",
+                              "erase_region", "erase_region", "erase_region", "erase_region",
                               "write_flash", "read_flash"]
         assert not connected
+        assert erased == [["0x9000", "0x6000"], ["0x410000", "0x100000"],
+                          ["0x510000", "0x10000"], ["0x520000", "0x2000"]]

@@ -79,6 +79,9 @@ impl NvsStore {
             let name = CStr::from_bytes_until_nul(&bytes).map_err(|_| StoreError::BadKey)?;
             let key = Key::new(name.to_str().map_err(|_| StoreError::BadKey)?)?;
             keys.push(key);
+            if keys.len() % 128 == 0 {
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
             // SAFETY: as above; on the last entry NVS sets `it` to null.
             let next = unsafe { sys::nvs_entry_next(&mut it.0) };
             if next == sys::ESP_ERR_NVS_NOT_FOUND {
@@ -118,9 +121,26 @@ impl Store for NvsStore {
     }
 
     fn for_each(&mut self, ns: Ns, visit: &mut Visitor<'_>) -> Result<(), StoreError> {
-        for key in self.keys(ns)? {
-            if let Some(value) = self.get(ns, &key)? {
-                visit(&key, &value)?;
+        // A full timeline has thousands of records. Reuse one bounded
+        // 8 KiB buffer and avoid a second NVS lookup to size every read.
+        // get_blob returns an error for a record larger than this buffer.
+        let keys = self.keys(ns)?;
+        if keys.is_empty() {
+            return Ok(());
+        }
+        let mut buf = Vec::new();
+        buf.try_reserve_exact(VALUE_MAX)
+            .map_err(|_| StoreError::Io("scan buffer allocation failed".into()))?;
+        buf.resize(VALUE_MAX, 0);
+        let handle = self.handle(ns);
+        for (index, key) in keys.into_iter().enumerate() {
+            // A yield alone can immediately select us again. Block briefly
+            // so the idle task gets CPU time during long boot scans.
+            if index % 32 == 0 {
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
+            if let Some(value) = handle.get_blob(key.as_str(), &mut buf).map_err(io)? {
+                visit(&key, value)?;
             }
         }
         Ok(())

@@ -1,5 +1,11 @@
 # SRE sprint 5: zero-paste config (discovery and pairing)
 
+Owner update, 2026-10-24: computer-managed configuration comes first
+(board-compose.md). Per-board restart permission is standing authorization,
+with a bulk enable button; the older requirement below for human approval of
+each action is superseded for this mode. Pairing should provision credentials
+into the same per-board permission store. New hardware has not arrived.
+
 Status: planned, last. Changes miniframework firmware, so **every board gets
 reflashed**: plan a deploy trip, one board first, then check `/api/v1/status`.
 

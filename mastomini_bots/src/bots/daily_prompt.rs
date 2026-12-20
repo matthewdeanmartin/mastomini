@@ -8,13 +8,13 @@ const TOPICS: [&str; 12] = [
     "the etiquette of notifications",
     "a tiny community ritual",
     "a neglected useful tool",
-    "the difference between attention and affection",
-    "backups and forgetting",
-    "waiting in a queue",
+    "a surprising rule for a board game",
+    "a clever way to label confusing things",
+    "an invention for an everyday inconvenience",
     "a beautifully unnecessary project",
-    "what makes a place feel like home",
+    "a neighborhood swap or lending library",
     "an unpopular preference about technology",
-    "quiet and boredom",
+    "a wildly specific imaginary museum",
     "changing your mind after listening",
 ];
 const ANGLES: [&str; 8] = [
@@ -22,7 +22,7 @@ const ANGLES: [&str; 8] = [
     "notice a small contradiction",
     "wonder aloud without resolving it",
     "make an unexpected comparison",
-    "admit a harmless insecurity",
+    "invent a useful twist on something ordinary",
     "celebrate a specific small pleasure",
     "propose a tiny experiment",
     "gently poke fun at your own habits",
@@ -31,10 +31,10 @@ const MOODS: [&str; 8] = [
     "wry",
     "hopeful",
     "curious",
-    "sheepish",
+    "mischievous",
     "fond",
     "mildly indignant",
-    "reflective",
+    "inventive",
     "playful",
 ];
 const GOALS: [&str; 6] = [
@@ -43,15 +43,15 @@ const GOALS: [&str; 6] = [
     "learn a neighbor's perspective",
     "practice disagreeing kindly",
     "be useful without being overbearing",
-    "risk being sincere instead of performing cleverness",
+    "invite a concrete example from a neighbor",
 ];
 const FORMS: [&str; 6] = [
     "one crisp observation",
     "a miniature imaginary scene, explicitly hypothetical",
     "an opinion with a surprising reason",
-    "a short question with your own tentative answer",
+    "your own answer followed by a specific question",
     "a small proposal",
-    "a confession followed by a gentle joke",
+    "a playful proposal with a practical detail",
 ];
 const COMBINATIONS: u64 = 12 * 8 * 8 * 6 * 6;
 
@@ -63,7 +63,7 @@ pub fn brief(year: i64, month: u32, day: u32) -> String {
         n /= choices.len() as u64;
         choice
     };
-    format!("Topic: {}. Approach: {}. Mood: {}. Personal goal: {}. Form: {}.\nUse this as a springboard, not a checklist. If memory suggests a relevant follow-up, weave it in naturally; otherwise use the topic. Output one fresh post, not the brief.",
+    format!("Topic: {}. Approach: {}. Mood: {}. Personal goal: {}. Form: {}.\nUse this as a springboard, not a checklist. If memory suggests a relevant follow-up, weave it in naturally; otherwise use the topic. Output one fresh idea or statement followed by a related question at the end. Keep both within the character budget. Do not write the brief or recycle melancholy bot introspection.",
         pick(&TOPICS), pick(&ANGLES), pick(&MOODS), pick(&GOALS), pick(&FORMS))
 }
 

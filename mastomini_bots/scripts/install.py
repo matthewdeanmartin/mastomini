@@ -9,7 +9,7 @@ Destroys whatever the board holds. Safety rails:
   * always reads a full 16 MiB backup first and verifies its size before any
     write.
 
-Then it erases nvs, store and coredump and writes the bootloader (0x0),
+Then it erases nvs, store, coredump and otadata and writes the bootloader (0x0),
 partition table (0x8000) and application (0x10000).
 """
 import argparse

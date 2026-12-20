@@ -8,14 +8,15 @@ CONFIG_ESPTOOLPY_FLASHMODE_DIO=y
 CONFIG_PARTITION_TABLE_CUSTOM=y
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
 
-# PSRAM (32 MiB, hex mode). Allocations over 1 KiB go to PSRAM first, as
-# nanacoin runs on this board: internal RAM stays for DMA, Wi-Fi transport
-# and stacks (spec/performance/memory_improvement_plan.md, step 2).
+# The full 4096-post household has thousands of small allocations. Prefer
+# external memory even for these, preserving internal RAM for DMA and writers.
+# Only the non-writing TLS and sampling tasks use external stacks.
 CONFIG_SPIRAM=y
 CONFIG_SPIRAM_MODE_HEX=y
 CONFIG_SPIRAM_SPEED_200M=y
 CONFIG_SPIRAM_USE_MALLOC=y
-CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=1024
+CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=0
+CONFIG_SPIRAM_ALLOW_STACK_EXTERNAL_MEMORY=y
 CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL=65536
 CONFIG_NVS_ALLOCATE_CACHE_IN_SPIRAM=y
 CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y

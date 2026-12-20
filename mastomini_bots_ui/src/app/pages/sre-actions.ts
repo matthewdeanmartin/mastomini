@@ -16,8 +16,8 @@ interface Pending {
     <p><button class="btn btn--quiet" type="button" (click)="load()" [disabled]="busy()">Show pending action</button></p>
     @if (error()) { <p class="error">{{ error() }}</p> }
     @if (loaded()) {
-      <p class="small">Actions start off. A restart requires separate board keys, a successful dry run,
-        your approval, and both the SRE bot and “Execute approved actions” switched on.</p>
+      <p class="small">Per-board permissions in Setup authorize automatic restarts after a successful dry run.
+        Legacy actions below still use individual approval. Unknown outcomes are not retried.</p>
       @if (pending(); as p) {
         <p><strong>{{ p.board }} — {{ p.action }}</strong><br>{{ p.stage }}: {{ p.summary }}</p>
         @if (p.evidence) { <p>{{ p.evidence }}</p> }

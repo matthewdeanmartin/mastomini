@@ -1,7 +1,9 @@
 # Tracker sprint 2: web UI and its own notifications
 
-Status: **UI built 2026-10-24, firmware built, not yet flashed** (ops.local
-was not on USB). The Angular project is `microcontroller/miniframework/web/projects/tracker`.
+Status: **UI built and deployed 2026-10-24** on ops.local, including OTA.
+The later deployment receipt in miniframework/apps/issue_tracker/DEPLOY.md
+supersedes the initial pending-flash note. Webhooks/email remain unfinished.
+The Angular project is `microcontroller/miniframework/web/projects/tracker`.
 Its 6 logic tests pass under vitest (19 in the workspace), `ng build`
 passes strict templates, and the bundle is 81 KiB gzipped. The firmware is
 1.66 MB, 52% of the app slot.

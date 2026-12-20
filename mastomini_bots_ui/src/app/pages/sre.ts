@@ -1,13 +1,15 @@
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { Api, describe } from '../api/api';
 import { Session } from '../api/session';
 import { Bot } from '../api/models';
 import { SettingFields, changedValues, initialValues } from './setting-fields';
 import { SreHistory } from './sre-history';
 import { SreActions } from './sre-actions';
+import { beginConnection } from '../api/sre-connect';
+import { SreMaintenance } from './sre-maintenance';
 
 export interface Overview {
   boards: {
@@ -21,7 +23,7 @@ export interface Overview {
   observations: string[];
   rules: { id: string; default: string; action: string; todo: string }[];
   notify: { channels: string[]; log: string[] };
-  record: { bytes: number; limit: number };
+  record: { bytes: number; limit: number; config_bytes?: number; config_limit?: number; history_bytes?: number; history_limit?: number; version?: number };
 }
 
 type Tab = 'fleet' | 'findings' | 'runbooks' | 'notify' | 'history' | 'setup';
@@ -36,7 +38,7 @@ export function overrides(rules: Overview['rules'], chosen: Record<string, strin
 
 @Component({
   selector: 'app-sre',
-  imports: [DatePipe, FormsModule, RouterLink, SettingFields, SreHistory, SreActions],
+  imports: [DatePipe, FormsModule, RouterLink, SettingFields, SreHistory, SreActions, SreMaintenance],
   template: `
     <h1>SRE</h1>
     <nav class="tabs" aria-label="SRE sections">
@@ -46,9 +48,12 @@ export function overrides(rules: Overview['rules'], chosen: Record<string, strin
     </nav>
     @if (error()) { <p class="error">{{ error() }}</p> }
     @if (o(); as o) {
-      @if (o.record.bytes > o.record.limit * 0.85) {
-        <p class="error">The SRE bot's saved record is {{ o.record.bytes }} of {{ o.record.limit }} bytes.
-          Near the limit it forgets its largest memory (see Activity).</p>
+      @if (o.record.version === 2) {
+        <p class="small muted">Settings and credentials: {{ o.record.config_bytes }} / {{ o.record.config_limit }} bytes.
+          History: {{ o.record.history_bytes }} / {{ o.record.history_limit }} bytes. Stored separately.</p>
+      }
+      @if (o.record.bytes > o.record.limit * 0.85 || (o.record.config_bytes ?? 0) > (o.record.config_limit ?? 1) * 0.85 || (o.record.history_bytes ?? 0) > (o.record.history_limit ?? 1) * 0.85) {
+        <p class="error">SRE storage is nearing a section's limit. Oversized saves are refused; existing saved data is retained.</p>
       }
       @switch (tab()) {
         @case ('fleet') {
@@ -117,12 +122,29 @@ export function overrides(rules: Overview['rules'], chosen: Record<string, strin
         @case ('history') { <app-sre-history /><app-sre-actions /> }
         @case ('setup') {
           @if (bot(); as b) {
-            <p class="small">The Mastodon server, key and on/off switch are on the <a routerLink="/bots">Bots</a> page.
-              Each setting below says where its value comes from.</p>
+            <p class="small">The posting account and on/off switch are on the <a routerLink="/bots">Bots</a> page.</p>
+            <h2>Mastomini admin counts</h2>
+            <p>Optional: include counts of open reports, pending approvals and expiring invites in the weekly digest.
+              Board monitoring works without this connection. Sign in on Mastomini as an administrator to allow read-only access.</p>
+            <p>{{ adminConnected(b) ? 'A read-only credential is saved.' : 'Not connected.' }}</p>
+            <button type="button" class="btn" [disabled]="busy() || !b.instance" (click)="connectAdmin(b)">Connect to Mastomini</button>
+            @if (!b.instance) { <p>Set the SRE bot's Mastodon server on the Bots page first.</p> }
+            <p class="muted small">Save any edits below before connecting; connecting leaves this page.</p>
             <form (ngSubmit)="saveSettings(b)">
-              <app-setting-fields [fields]="b.settings" prefix="sre" [(values)]="values" />
+              <app-setting-fields [fields]="ordinaryFields(b)" prefix="sre" [(values)]="values" />
+              <details>
+                <summary>Legacy: single-board approval workflow</summary>
+                <p>These older settings require approval for each restart. Use the per-board permissions below
+                  to authorize automatic restarts instead. Existing legacy permissions are not converted automatically.</p>
+                <app-setting-fields [fields]="maintenanceFields(b)" prefix="sre-maintenance" [(values)]="values" />
+              </details>
+              <details>
+                <summary>Advanced: enter a read-only admin key manually</summary>
+                <app-setting-fields [fields]="adminFields(b)" prefix="sre-admin" [(values)]="values" />
+              </details>
               <button class="btn" type="submit" [disabled]="busy()">Save SRE settings</button>
             </form>
+            <app-sre-maintenance [targets]="savedTargets(b)" />
           }
         }
       }
@@ -132,6 +154,7 @@ export function overrides(rules: Overview['rules'], chosen: Record<string, strin
 export class SrePage implements OnInit {
   private readonly api = inject(Api);
   private readonly session = inject(Session);
+  private readonly route = inject(ActivatedRoute);
   protected readonly tabs: [Tab, string][] = [
     ['fleet', 'Fleet'], ['findings', 'Findings'], ['runbooks', 'Runbooks'],
     ['notify', 'Notifications'], ['history', 'History'], ['setup', 'Setup'],
@@ -146,7 +169,24 @@ export class SrePage implements OnInit {
   protected readonly error = signal('');
 
   async ngOnInit(): Promise<void> {
+    if (this.route.snapshot.queryParamMap.get('tab') === 'setup') this.tab.set('setup');
     await this.load();
+  }
+
+  protected ordinaryFields(b: Bot) { return b.settings.filter(f => f.key !== 'admin_key' && !f.key.startsWith('ops_')); }
+  protected maintenanceFields(b: Bot) { return b.settings.filter(f => f.key.startsWith('ops_')); }
+  protected adminFields(b: Bot) { return b.settings.filter(f => f.key === 'admin_key'); }
+  protected adminConnected(b: Bot): boolean { return b.settings.some(f => f.key === 'admin_key' && f.set); }
+  protected savedTargets(b: Bot): string { return b.settings.find(f => f.key === 'targets')?.value ?? ''; }
+  protected async connectAdmin(b: Bot): Promise<void> {
+    this.busy.set(true);
+    this.error.set('');
+    try {
+      location.assign(await beginConnection(b.instance, this.api.token() ?? ''));
+    } catch (e) {
+      this.error.set(describe(e));
+      this.busy.set(false);
+    }
   }
 
   private async load(): Promise<void> {

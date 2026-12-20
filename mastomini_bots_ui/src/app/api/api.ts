@@ -63,6 +63,10 @@ export class Api {
     return this.request<T>('PUT', path, body);
   }
 
+  patch<T>(path: string, body: Body): Promise<T> {
+    return this.request<T>('PATCH', path, body);
+  }
+
   delete<T>(path: string, body?: Body): Promise<T> {
     return this.request<T>('DELETE', path, body);
   }

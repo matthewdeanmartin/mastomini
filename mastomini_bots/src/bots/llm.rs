@@ -232,7 +232,7 @@ impl Vars {
 fn ask(run: &mut Run<'_>, vars: &[(&str, &str)], prompt_key: &str) -> Result<String, RunError> {
     let s = run.settings;
     let system = format!(
-        "{}\n\n{}",
+        "{}\n\n{}\n\nWriting requirement: Offer a concrete, fresh idea or statement, then END with a short relevant question. Give people something specific to respond to. Vary topics and openings. Avoid lonely, helpless or disappearing-bot monologues; do not imitate gloomy examples in old prompts or memory. In replies, answer the person first and ask a useful follow-up. Include the question within the character budget.",
         render(s.get("character_card"), vars),
         render(s.get("system"), vars)
     );
@@ -270,7 +270,7 @@ fn post(run: &mut Run<'_>, me: &Account, vars: Vars) -> Result<String, RunError>
     let recent = recent_posts(run, me);
     let text = ask(run, &vars.with(&[("recent_posts", recent)]), "post_prompt")?;
     // Nobody is in the conversation: the model mentions no one.
-    let text = fit(&defuse_mentions(&text, &[]), vars.max_characters);
+    let text = with_question(&defuse_mentions(&text, &[]), vars.max_characters);
     let local = run.settings.tz("zone").local(run.slot_ms);
     let posted = run.post_keyed(
         &NewStatus {
@@ -297,6 +297,52 @@ fn conversation(lines: Vec<String>) -> String {
     }
     kept.reverse();
     kept.join("\n")
+}
+
+/// Keep the final question intact when fitting a post. Older saved prompts and
+/// imperfect completions still get a conversational ending, without another call.
+fn with_question(text: &str, limit: usize) -> String {
+    let text = text.trim();
+    if text.ends_with('?') && text.chars().count() <= limit {
+        return text.into();
+    }
+    let questions = [
+        "What would you try?",
+        "What would you change?",
+        "What's your take?",
+        "Which example comes to mind?",
+        "What would make it better?",
+        "How would you approach it?",
+    ];
+    let index = text
+        .chars()
+        .fold(0usize, |n, c| n.wrapping_mul(31).wrapping_add(c as usize));
+    let mut question = questions[index % questions.len()];
+    let mut body = text;
+    if let Some(stem) = text.strip_suffix('?') {
+        if let Some(i) = stem.rfind(['.', '!', '?', '\n']) {
+            let candidate = text[i + 1..].trim();
+            if candidate.chars().count() <= limit / 2 {
+                question = candidate;
+                body = text[..i + 1].trim();
+            }
+        }
+    }
+    if limit <= question.chars().count() + 2 {
+        return format!(
+            "{}?",
+            fit(question.trim_end_matches('?'), limit.saturating_sub(1))
+        );
+    }
+    let body = if body.is_empty() {
+        "Small experiments can reveal useful surprises."
+    } else {
+        body
+    };
+    format!(
+        "{} {question}",
+        fit(body, limit - question.chars().count() - 1)
+    )
 }
 
 fn reply(run: &mut Run<'_>, me: &Account, vars: Vars) -> Result<String, RunError> {
@@ -427,7 +473,12 @@ fn answer(
             None => break,
         }
     }
-    let body = defuse_mentions(body, &allowed);
+    let body = with_question(
+        &defuse_mentions(body, &allowed),
+        vars.max_characters
+            .saturating_sub(status.spoiler_text.chars().count())
+            .saturating_sub(status.account.acct.chars().count() + 2),
+    );
     let text = crate::text::addressed_reply(
         &status.account.acct,
         &body,
@@ -511,6 +562,21 @@ fn remember(run: &mut Run<'_>, key: &str, thread: &str, reply: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn fitting_preserves_a_complete_question() {
+        let long = format!(
+            "{}. Which tool would you lend?",
+            "A lending library is useful. ".repeat(20)
+        );
+        let fitted = with_question(&long, 100);
+        assert!(fitted.chars().count() <= 100);
+        assert!(fitted.ends_with("Which tool would you lend?"));
+        assert!(with_question("Try a five-minute practice round.", 60).ends_with('?'));
+        assert_eq!(
+            with_question("I vote for practice. What about you?", 140),
+            "I vote for practice. What about you?"
+        );
+    }
     use crate::mastodon::testing::Scripted;
     use crate::openrouter::Config;
     use serde_json::{json, Value};
@@ -661,7 +727,7 @@ mod tests {
         // than the question.
         assert_eq!(
             posted["status"],
-            "@alice Try soup! Ask @\u{200B}mallory too."
+            "@alice Try soup! Ask @\u{200B}mallory too. What would you change?"
         );
         assert_eq!(posted["in_reply_to_id"], "s3");
         assert_eq!(posted["visibility"], "private");

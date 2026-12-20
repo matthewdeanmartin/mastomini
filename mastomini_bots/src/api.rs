@@ -290,6 +290,9 @@ pub fn handle<S: KvStore>(
         Err(r) => return r,
     };
     let result: Result<Response, Response> = (|| match (method, rest) {
+        ("GET" | "PATCH", ["bots", "sre", "actions", "boards"]) => {
+            Ok(crate::bots::sre_permissions::api(svc, method, &body))
+        }
         ("GET", ["bots", "sre", "actions"])
         | ("POST", ["bots", "sre", "actions", "propose" | "approve" | "cancel"]) => {
             Ok(crate::bots::sre_actions::api(svc, req, &body, now))
@@ -303,11 +306,17 @@ pub fn handle<S: KvStore>(
         }
         ("GET", ["bots", "sre", "overview"]) => {
             let i = find(svc, "sre")?;
-            let body = crate::bots::sre::overview(
+            let mut body = crate::bots::sre::overview(
                 &svc.settings(i),
                 &svc.records[i].state,
                 svc.record_bytes(i),
             );
+            let (config, history) = crate::record_store::sizes(&svc.records[i]);
+            body["record"]["config_bytes"] = json!(config);
+            body["record"]["config_limit"] = json!(crate::record_store::CONFIG_MAX);
+            body["record"]["history_bytes"] = json!(history);
+            body["record"]["history_limit"] = json!(crate::record_store::HISTORY_MAX);
+            body["record"]["version"] = json!(2);
             Ok(Response::ok(body).with_header("Cache-Control", "no-store"))
         }
         ("GET", ["bots", "sre", "history"]) => {
@@ -511,7 +520,16 @@ mod tests {
         let body = response.json_body();
         assert!(!body.to_string().contains("SECRET-TOPIC"));
         assert_eq!(body["notify"]["channels"], json!(["ntfy"]));
-        assert_eq!(body["record"]["limit"], 4000);
+        assert_eq!(body["record"]["limit"], crate::service::RECORD_MAX);
+        assert_eq!(body["record"]["version"], 2);
+        assert_eq!(
+            body["record"]["config_limit"],
+            crate::record_store::CONFIG_MAX
+        );
+        assert_eq!(
+            body["record"]["history_limit"],
+            crate::record_store::HISTORY_MAX
+        );
         let nanacoin = body["boards"]
             .as_array()
             .unwrap()
@@ -536,6 +554,8 @@ mod tests {
         let mut s = server();
         for (method, path) in [
             ("GET", "/api/v1/bots/sre/actions"),
+            ("GET", "/api/v1/bots/sre/actions/boards"),
+            ("PATCH", "/api/v1/bots/sre/actions/boards"),
             ("POST", "/api/v1/bots/sre/actions/propose"),
             ("POST", "/api/v1/bots/sre/actions/approve"),
             ("POST", "/api/v1/bots/sre/actions/cancel"),
@@ -800,7 +820,7 @@ mod tests {
         assert_eq!(v["default_model"], "google/gemma-4-31b-it");
         assert_eq!(
             v["used_by"],
-            json!(["shoebox", "lost_things", "llm_reply", "llm_post"])
+            json!(["shoebox", "lost_things", "llm_reply", "llm_post", "booster"])
         );
         let r = call(
             &mut s,

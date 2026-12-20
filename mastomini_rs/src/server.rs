@@ -294,6 +294,13 @@ impl<S: Store + Send + 'static> miniframework::Service for Household<S> {
 /// `/api/v1/log`.
 pub fn config(ctx: &Ctx, target: &str) -> Config {
     let mut config = Config::new("mastomini", ctx.host());
+    config.about.title = "TownSquare";
+    config.about.description = "Household Mastomini timeline and conversations";
+    config.about.links = &[
+        ("shoji", "/api/v1/shoji"),
+        ("web", "/app/"),
+        ("instance", "/api/v1/instance"),
+    ];
     config.version = env!("CARGO_PKG_VERSION");
     config.build = env!("MASTOMINI_BUILD_FINGERPRINT");
     // Owner confirms intentionally tight internal RAM. Oct 19 history:

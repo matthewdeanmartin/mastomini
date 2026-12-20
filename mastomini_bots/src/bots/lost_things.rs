@@ -104,14 +104,14 @@ impl Bot for LostThings {
                 pending.clone()
             } else {
                 let recent = run.state.get("last_item").cloned().unwrap_or_default();
-                let input = format!("Create today's discovery, item {number}. Write only an object, its provenance and a short claimant challenge. Maximum {} characters. Do not repeat recent items:\n{recent}", limit.min(120).saturating_sub(prefix.len()));
+                let input = format!("Create today's discovery, item {number}. Write only an object, its provenance and a short claimant challenge. Do not write ITEM, a number, or a title prefix. Maximum {} characters. Do not repeat recent items:\n{recent}", limit.min(120).saturating_sub(prefix.len()));
                 let output = story::generate(run, RULES, &input)?;
                 let output =
-                    story::status(run, &format!("{prefix}{output}"), limit.min(120), None).text;
+                    story::status(run, &item_title(number, &output), limit.min(120), None).text;
                 run.state.insert("pending_item".into(), output.clone());
                 output
             };
-            let post = story::status(run, &output, limit, None);
+            let post = story::status(run, &item_title(number, &output), limit.min(120), None);
             let posted = run.post_keyed(&post, &format!("item:{number}"))?;
             if posted.id.is_empty() {
                 return Err(story::invalid("Posted item has no id"));
@@ -141,6 +141,25 @@ impl Bot for LostThings {
         Ok(format!("Answered {handled} claims"))
     }
 }
+// Normalize model output AND cached posts from older firmware.
+fn item_title(number: u64, text: &str) -> String {
+    let mut body = text.trim();
+    while let Some(head) = body.get(..6) {
+        if !head.eq_ignore_ascii_case("ITEM #") {
+            break;
+        }
+        let rest = &body[6..];
+        let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+        if digits == 0 {
+            break;
+        }
+        let Some(rest) = rest[digits..].trim_start().strip_prefix(':') else {
+            break;
+        };
+        body = rest.trim_start();
+    }
+    format!("ITEM #{number:05}: {body}")
+}
 fn verdict(text: &str) -> Result<bool, RunError> {
     if text.len() > 480 || text.lines().count() != 1 {
         return Err(story::invalid("Claim verdict must be one line"));
@@ -162,6 +181,21 @@ fn verdict(text: &str) -> Result<bool, RunError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn item_title_is_normalized_even_for_old_pending_posts() {
+        for input in [
+            "A key. Which door?",
+            "ITEM #00014: A key. Which door?",
+            "ITEM #00014: ITEM #00014: A key. Which door?",
+            "item #99: ITEM #001: A key. Which door?",
+        ] {
+            assert_eq!(item_title(14, input), "ITEM #00014: A key. Which door?");
+        }
+        assert_eq!(
+            item_title(14, "An ITEM #123: stamp."),
+            "ITEM #00014: An ITEM #123: stamp."
+        );
+    }
     #[test]
     fn explicit_verdict_required() {
         assert!(verdict("ACCEPT: The door remembers you.").unwrap());

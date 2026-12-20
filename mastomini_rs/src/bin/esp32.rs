@@ -167,6 +167,7 @@ fn board_config() -> BoardConfig {
         HOSTNAME,
     );
     config.instance = "mastomini household Mastodon server";
+    config.psram_stacks = cfg!(feature = "board-p4");
     config.cert_pem = SERVER_CERT.as_bytes();
     config.key_pem = SERVER_KEY.as_bytes();
     config.saved_wifi = Some(net::NAMESPACE);

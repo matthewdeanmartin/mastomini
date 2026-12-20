@@ -17,7 +17,7 @@ const overview: Overview = {
     { id: 'wifi.weak', default: 'digest', action: 'digest', todo: '' },
   ],
   notify: { channels: ['ntfy'], log: ['2026-10-24T07:30:00Z ntfy ok'] },
-  record: { bytes: 3600, limit: 4000 },
+  record: { bytes: 11200, limit: 24576, version: 2, config_bytes: 7600, config_limit: 8192, history_bytes: 3600, history_limit: 16384 },
 };
 
 describe('SRE page', () => {
@@ -46,7 +46,9 @@ describe('SRE page', () => {
     expect(text).toContain('6 KiB (learning, 2 of 3)');
     expect(text).toContain('crash');
     expect(text).toContain('(2 this week)');
-    expect(text).toContain('3600 of 4000 bytes');
+    expect(text).toContain('Settings and credentials: 7600 / 8192 bytes');
+    expect(text).toContain('History: 3600 / 16384 bytes');
+    expect(text).toContain('Oversized saves are refused');
   });
 
   it('saves only the rules that differ from their defaults', async () => {

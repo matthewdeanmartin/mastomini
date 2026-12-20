@@ -8,11 +8,14 @@ Run with mastomini's client-test environment (make e2e does):
 from __future__ import annotations
 
 import os
+import base64
+import hashlib
 import subprocess
 import sys
 import tempfile
 import time
 from pathlib import Path
+from urllib.parse import parse_qs, urlparse
 
 import pytest
 import requests
@@ -76,6 +79,44 @@ def bots():
         yield b
     finally:
         b.close()
+
+
+def test_pkce_admin_counts_connects_without_copying_a_key(mastomini, bots):
+    """Real OAuth server + bots settings API, public PKCE client (no secret)."""
+    redirect = "https://mastomini-bots.local/app/"
+    verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
+    app = requests.post(mastomini.base + "/api/v1/apps", timeout=10, data={
+        "client_name": "SRE counts", "redirect_uris": redirect, "scopes": "admin:read",
+    })
+    app.raise_for_status()
+    client = app.json()["client_id"]
+    grant = requests.post(mastomini.base + "/oauth/authorize", timeout=10, allow_redirects=False, data={
+        "response_type": "code", "client_id": client, "redirect_uri": redirect,
+        "scope": "admin:read", "state": "bound-state", "code_challenge": challenge,
+        "code_challenge_method": "S256", "username": "alice", "password": "alicepw", "decision": "approve",
+    })
+    assert grant.status_code == 302
+    params = parse_qs(urlparse(grant.headers["Location"]).query)
+    assert params["state"] == ["bound-state"]
+    exchange = {"grant_type": "authorization_code", "client_id": client, "redirect_uri": redirect,
+                "code": params["code"][0], "code_verifier": verifier}
+    response = requests.post(mastomini.base + "/oauth/token", timeout=10, data=exchange)
+    response.raise_for_status()
+    assert response.json()["scope"] == "admin:read"
+    token = response.json()["access_token"]
+    counts = requests.get(mastomini.base + "/api/mastomini/v1/admin/digest", timeout=10,
+                          headers={"Authorization": f"Bearer {token}"})
+    assert counts.status_code == 200
+    assert counts.json()["schema"] == "mastomini.admin-digest/1"
+    assert requests.post(mastomini.base + "/oauth/token", timeout=10, data=exchange).status_code >= 400
+    bots.token = bots.call("POST", "/api/v1/setup", json={"password": "admin password"}).json()["token"]
+    saved = bots.call("PUT", "/api/v1/bots/sre", json={"instance": mastomini.base, "settings": {"admin_key": token}})
+    assert saved.status_code == 200
+    assert saved.json()["enabled"] is False
+    fields = {field["key"]: field for field in saved.json()["settings"]}
+    assert fields["admin_key"]["set"] is True
+    assert token not in saved.text
 
 
 def test_good_morning_posts_through_the_admin_site(mastomini, bots):

@@ -26,6 +26,7 @@ pub mod notify;
 pub mod openrouter;
 pub mod preview;
 pub mod profiles;
+pub mod record_store;
 pub mod recovery;
 pub mod rss;
 pub mod runner;

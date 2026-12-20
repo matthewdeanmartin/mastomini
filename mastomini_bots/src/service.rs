@@ -31,8 +31,8 @@ const MINUTE_MS: u64 = 60_000;
 const RETRY_MINUTES: [u64; 4] = [1, 5, 15, 30];
 const MAX_EVENTS: usize = 200;
 const MAX_TOKEN: usize = 256;
-/// One bot record is one NVS string (see `bin/esp32/nvs_kv.rs`).
-pub const RECORD_MAX: usize = 4000;
+/// Independent section budgets; storage chunks remain below NVS's string limit.
+pub const RECORD_MAX: usize = crate::record_store::CONFIG_MAX + crate::record_store::HISTORY_MAX;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BotConfig {
@@ -52,7 +52,7 @@ pub struct RunRecord {
     pub summary: String,
 }
 
-/// Stored under `b.<id>`.
+/// In-memory bot snapshot; persisted in separate configuration/history sections.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BotRecord {
     pub config: BotConfig,
@@ -192,20 +192,14 @@ pub struct Service<S: KvStore> {
     waiting_for_clock: bool,
 }
 
-fn key(id: &str) -> String {
-    format!("b.{id}")
-}
-
 impl<S: KvStore> Service<S> {
-    pub fn open(store: S, bots: Vec<Box<dyn Bot>>) -> Result<Service<S>, String> {
+    pub fn open(mut store: S, bots: Vec<Box<dyn Bot>>) -> Result<Service<S>, String> {
         let sre_action = crate::bots::sre_actions::load(&store)?;
         let infos: Vec<BotInfo> = bots.iter().map(|b| b.info()).collect();
         let mut records = Vec::new();
         for info in &infos {
-            let record = match store.get(&key(info.id))? {
-                Some(text) => {
-                    serde_json::from_str(&text).map_err(|e| format!("{}: {e}", info.id))?
-                }
+            let record = match crate::record_store::migrate(&mut store, info.id)? {
+                Some(record) => record,
                 None => BotRecord {
                     config: BotConfig {
                         instance: info.default_instance.to_string(),
@@ -294,37 +288,10 @@ impl<S: KvStore> Service<S> {
         self.infos.iter().position(|i| i.id == id)
     }
 
-    /// Saves bot `i`'s record. One record is one NVS string: when it would
-    /// not fit, the bot forgets its largest memory values (never settings or
-    /// keys) until it does, and says so in the activity log. A failed write
-    /// is logged too, not dropped.
+    /// Saves a complete snapshot atomically, without dropping state.
     fn save(&mut self, i: usize) -> Result<(), String> {
         let id = self.infos[i].id;
-        let mut text = serde_json::to_string(&self.records[i]).map_err(|e| e.to_string())?;
-        let mut forgot = Vec::new();
-        while text.len() > RECORD_MAX {
-            let largest = self.records[i]
-                .state
-                .iter()
-                .max_by_key(|(_, v)| v.len())
-                .map(|(k, _)| k.clone());
-            let Some(k) = largest else { break };
-            self.records[i].state.remove(&k);
-            forgot.push(k);
-            text = serde_json::to_string(&self.records[i]).map_err(|e| e.to_string())?;
-        }
-        if !forgot.is_empty() {
-            self.activity.add(
-                None,
-                Some(id),
-                "error",
-                format!(
-                    "Bot memory was over {RECORD_MAX} bytes; forgot {}",
-                    forgot.join(", ")
-                ),
-            );
-        }
-        let result = self.store.put(&key(id), &text);
+        let result = crate::record_store::save(&mut self.store, id, &self.records[i]);
         if let Err(e) = &result {
             self.activity
                 .add(None, Some(id), "error", format!("Could not save: {e}"));
@@ -334,7 +301,8 @@ impl<S: KvStore> Service<S> {
 
     /// Bytes bot `i`'s saved record takes, of [`RECORD_MAX`].
     pub fn record_bytes(&self, i: usize) -> usize {
-        serde_json::to_string(&self.records[i]).map_or(0, |t| t.len())
+        let (config, history) = crate::record_store::sizes(&self.records[i]);
+        config + history
     }
 
     /// Bot `i`'s settings with their values.
@@ -663,6 +631,25 @@ impl<S: KvStore> Service<S> {
         let _ = self.save(i);
     }
 
+    pub(crate) fn checkpoint(
+        &mut self,
+        job: &Job,
+        state: &BTreeMap<String, String>,
+    ) -> Result<(), String> {
+        let i = job.index;
+        if self.records[i].config.instance != job.instance
+            || self.records[i].config.token != job.token
+        {
+            return Err("Bot account changed during the run".into());
+        }
+        let previous = std::mem::replace(&mut self.records[i].state, state.clone());
+        if let Err(error) = self.save(i) {
+            self.records[i].state = previous;
+            return Err(error);
+        }
+        Ok(())
+    }
+
     fn settle(&mut self, i: usize, slot: u64) {
         self.records[i].last_slot_ms = Some(slot);
         self.runtime[i].retry_at = None;
@@ -687,6 +674,16 @@ pub fn execute(
     http: &mut dyn HttpClient,
     now_ms: u64,
 ) -> Outcome {
+    execute_checkpointed(bots, job, http, now_ms, None)
+}
+
+pub(crate) fn execute_checkpointed<'a>(
+    bots: &[Box<dyn Bot>],
+    job: &'a Job,
+    http: &'a mut dyn HttpClient,
+    now_ms: u64,
+    checkpoint: Option<&'a mut crate::bot::Checkpoint<'a>>,
+) -> Outcome {
     if job.kind == JobKind::ModelCheck {
         return Outcome {
             result: check(job, http),
@@ -705,6 +702,7 @@ pub fn execute(
         job.openrouter.as_ref(),
     );
     run.manual = job.kind != JobKind::Scheduled;
+    run.checkpoint = checkpoint;
     run.state = job.state.clone();
     if job.kind == JobKind::Check {
         // A check reads; it never moves the bot's memory.
@@ -777,26 +775,17 @@ mod tests {
     }
 
     #[test]
-    fn an_oversized_record_forgets_its_largest_memory_and_says_so() {
+    fn history_exceeding_one_nvs_string_survives_save_and_reload() {
         let mut s = service();
         let i = s.index("sre").unwrap();
         s.records[i].state.insert("small".into(), "kept".into());
-        s.records[i]
-            .state
-            .insert("big".into(), "x".repeat(RECORD_MAX));
+        s.records[i].state.insert("big".into(), "x".repeat(8000));
         s.save(i).unwrap();
-        let saved = s
-            .store
-            .map
-            .values()
-            .find(|v| v.contains("\"small\""))
-            .unwrap();
-        assert!(saved.len() <= RECORD_MAX);
-        assert!(!s.records[i].state.contains_key("big"));
+        assert!(s.store.map.values().all(|v| v.len() <= 4000));
+        assert_eq!(s.records[i].state["big"].len(), 8000);
         assert_eq!(s.records[i].state["small"], "kept");
-        let event = s.activity.recent(0, 1)[0];
-        assert_eq!(event.level, "error");
-        assert!(event.text.contains("forgot big"), "{}", event.text);
+        let reopened = Service::open(s.store.clone(), crate::bots::all()).unwrap();
+        assert_eq!(reopened.records[i], s.records[i]);
         assert!(s.record_bytes(i) <= RECORD_MAX);
     }
 

@@ -93,7 +93,8 @@ pub const RULES: &[Rule] = &[
     rule("heap.fragmented", Action::Digest, "Its largest free block is well below usual: large requests (TLS) may fail."),
     rule("heap.allocations", Action::Issue, "Allocations failed since the last look: requests are being dropped. A firmware bug or too many connections."),
     rule("heap.learning", Action::Ignore, "Not enough history yet to say whether this is normal for this board."),
-    rule("wifi.weak", Action::Digest, "Signal well below its usual: something moved, or the access point changed."),
+    rule("wifi.weak", Action::Digest, "Weak signal. If the app is slow too, check the board's placement and access point."),
+    rule("probe.latency", Action::Digest, "Slow health request. If the app is slow too, check network and server load."),
     rule("check.fail", Action::Notify, "The board reports a failure; follow its runbook."),
     rule("check.warn", Action::Digest, "The board reports a warning; follow its runbook."),
 ];
@@ -473,7 +474,9 @@ pub fn triage(
         if JUDGED_HERE.contains(&id) || !off_ok(c) {
             continue;
         }
-        let rule = if c["status"] == "fail" {
+        let rule = if id == "probe.latency" {
+            "probe.latency"
+        } else if c["status"] == "fail" {
             "check.fail"
         } else {
             "check.warn"

@@ -273,7 +273,9 @@ pub(crate) fn accounts_route<S: Store>(
             }
             (|| {
                 c.user()?;
-                let acct = normalize_acct(acct).map_err(fail)?;
+                // A lookup is a read of an existing account. A private or
+                // malformed remote name cannot resolve, and must not be fetched.
+                let acct = normalize_acct(acct).map_err(|_| fail(Error::NotFound))?;
                 let r = c
                     .svc
                     .remote_ref_by_acct(&acct)

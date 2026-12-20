@@ -47,12 +47,14 @@ impl Bot for GoodMorning {
                 "message",
                 "Message",
                 Kind::LongText {
-                    placeholders: vec!["date", "weekday", "time", "zone"],
+                    placeholders: vec!["date", "weekday", "time", "zone", "holidays"],
                 },
                 "Good morning, it is {{date}}",
             )
             .help("{{date}}: Saturday, September 26, 2026. {{weekday}}, {{time}} (07:30) and {{zone}} too."),
         );
+        s.push(Setting::new("us_holidays", "Mention US holidays", Kind::Toggle, "yes")
+            .help("Federal holidays and observed dates, plus common occasions. Appended automatically, or place {{holidays}} in your message."));
         s.push(visibility_setting());
         s
     }
@@ -66,17 +68,26 @@ impl Bot for GoodMorning {
         let (_, zone) = settings.zone("zone");
         // The slot's date, not the clock's: a retry says the same thing.
         let today = settings.tz("zone").local(run.slot_ms);
-        let text = render(
+        let holidays = if settings.yes("us_holidays") {
+            super::us_holidays::names(today.year, today.month, today.day)
+        } else {
+            String::new()
+        };
+        let mut text = render(
             settings.get("message"),
             &[
                 ("date", &today.long_date()),
                 ("weekday", today.weekday_name()),
                 ("time", &today.clock()),
                 ("zone", zone),
+                ("holidays", &holidays),
             ],
         );
         if text.is_empty() {
             return Err(RunError::permanent("The message came out empty"));
+        }
+        if !holidays.is_empty() && !settings.get("message").contains("{{holidays}}") {
+            text.push_str(&format!(". Today: {holidays}."));
         }
         let posted = run.post(&NewStatus {
             text,
@@ -154,5 +165,22 @@ mod tests {
             GoodMorning.schedule(&settings).describe(),
             "Every day at 07:30 US Eastern"
         );
+    }
+
+    #[test]
+    fn holidays_use_local_slot_date_and_can_be_placed_or_disabled() {
+        let slot = crate::tz::days_from_civil(2026, 11, 1) as u64 * 86_400_000 + 3_600_000;
+        assert!(run_with(&[], slot)["status"]
+            .as_str()
+            .unwrap()
+            .ends_with("Today: Halloween."));
+        assert_eq!(
+            run_with(&[("message", "Today is {{holidays}}")], slot)["status"],
+            "Today is Halloween"
+        );
+        assert!(!run_with(&[("us_holidays", "no")], slot)["status"]
+            .as_str()
+            .unwrap()
+            .contains("Halloween"));
     }
 }

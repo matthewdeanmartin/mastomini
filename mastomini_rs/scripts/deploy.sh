@@ -7,4 +7,8 @@ port=$1; shift
 [[ $# == 0 || ( $# == 1 && $1 == --dry-run ) ]] || { echo 'Only --dry-run is accepted.' >&2; exit 2; }
 source scripts/esp-python.sh
 bash scripts/build-esp32.sh
-"$esp_python" scripts/deploy.py --port "$port" --image "$images/mastomini-esp32.bin" "$@"
+extra=()
+if [[ -n "${MASTOMINI_EXPECTED_MAC:-}" ]]; then
+  extra+=(--expected-mac "$MASTOMINI_EXPECTED_MAC")
+fi
+"$esp_python" -X utf8 scripts/deploy.py --port "$port" --image "$images/mastomini-esp32.bin" "${extra[@]}" "$@"

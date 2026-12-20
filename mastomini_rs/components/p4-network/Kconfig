@@ -1,0 +1,11 @@
+# IDF's resolver also evaluates optional USB dependencies of newer
+# ESP-Hosted manifests. This build uses the SDIO-only 2.11 configuration.
+config ESP_HOSTED_HOST_USB_CDC_ACM_MANIFEST
+    int "Unused USB transport dependency"
+    default 0
+config ESP_HOSTED_HOST_USB_CHERRYUSB_MANIFEST
+    int "Unused USB transport dependency"
+    default 0
+config ESP_HOSTED_HOST_USB_RNDIS_MANIFEST
+    int "Unused USB transport dependency"
+    default 0
