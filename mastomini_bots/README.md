@@ -184,7 +184,7 @@ make run-web          # builds the admin app, serves http://127.0.0.1:8090/app/
 ```
 
 1. Open the app. The first visit sets the admin password (at least 4 characters; no character-type rules).
-   If it is forgotten, use the [USB password recovery procedure](DEPLOY.md#forgotten-admin-password-owner-requested-usb-recovery)
+   If it is forgotten, use the [USB password recovery procedure](DEPLOY.md#forgotten-admin-password)
    to reopen setup once while preserving bot settings and API keys.
 2. On mastomini, make an API key for the bot's account (household app → **My
    account → API keys**). A bot with its own name needs its own member.
@@ -378,7 +378,7 @@ registry release can make framework upgrades reproducible.
 
 ## Firmware
 
-To put it on a board, follow [DEPLOY.md](DEPLOY.md): `make deploy` (upgrade)
+To put it on a board, follow [DEPLOY.md](DEPLOY.md): `make ota` or `make update` (upgrade)
 and `make install` (first install) refuse the mastomini board, by its layout
 and its MAC.
 

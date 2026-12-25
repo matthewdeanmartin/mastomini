@@ -1,5 +1,11 @@
 # Deploy the Minicloud messageboard
 
+> **Minicloud has no board today. Do not follow this guide on the board it names.** MAC
+> `ac:eb:e6:1e:13:40` now runs Game Matcher, with the household's accounts and plans. For a new C6,
+> first set its MAC in `boards.py`; then `make image-check`, `make update`, `make undo` and
+> `make probe` work as described in
+> [the board guide](../../microcontroller/miniframework/docs/BOARDS.md).
+
 ## October 3 observability update (prepared, not flashed)
 
 The old `/metrics` request fell into the management-UI fallback (live HTTP
@@ -391,7 +397,6 @@ failure/reconnect case. Evidence lives in the ignored `.embuild` files listed
 above, including `deployment-result.json`, `pre-restart-screen.json`,
 `deploy-restart-monitor.log` and `deploy-check.log`.
 
-
 ### Prepared landscape update: September 30, 2026
 
 Build only; deployment deferred by the owner until PC testing in the morning.
@@ -413,7 +418,6 @@ The wider strip adds 7,104 DMA bytes compared with portrait. Measure free and
 largest internal heap blocks while serving blobs and MQTT after the update;
 compile success does not establish runtime heap or visible-pixel correctness.
 Local evidence is in .embuild/kitchen-{tests,web,c6}.log.
-
 
 Prepared C6 artifact: 1,405,024 / 2,097,152 bytes, SHA-256
 `d2dfe5d4d4d1ca4f19efbdc44a94d00abda5d8b1cdb6a6384a2e33ca46af5d12`.

@@ -224,13 +224,15 @@ Upgrades write the application only. Household data (accounts, posts, keys)
 and the saved Wi-Fi network are not touched.
 
 ```bash
-bash scripts/deploy.sh COM11 --dry-run   # builds and shows the plan; opens no port
-bash scripts/deploy.sh COM11
-make boot-log PORT=COM11
+# Once: put your board's MAC address in mastomini_rs/boards.py (the 's3' entry).
+make firmware BOARD=s3
+make update BOARD=s3 PORT=COM11 DRY_RUN=1   # shows the plan; opens no port
+make update BOARD=s3 PORT=COM11
+make boot-log BOARD=s3 PORT=COM11
 ```
 
-The deploy ends with `Application updated. The board restarts; household data
-was not touched.` In the boot log, check that the `store:` line shows the same
+The update ends with `Application updated`. If the new version misbehaves,
+`make undo BOARD=s3 PORT=COM11` puts the previous one back. In the boot log, check that the `store:` line shows the same
 number of accounts and posts as before.
 
 !!! warning "If the boot log shows a store error"
