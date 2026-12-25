@@ -10,14 +10,7 @@
 use crate::api::html;
 use crate::http::{Request, Response};
 
-pub struct Asset {
-    pub path: &'static str,
-    pub mime: &'static str,
-    pub gzip: &'static [u8],
-    pub etag: &'static str,
-    /// Content-hashed file names can be cached for good.
-    pub immutable: bool,
-}
+pub use miniframework::web::Asset;
 
 #[cfg(feature = "bundled-web")]
 include!(concat!(
@@ -115,6 +108,7 @@ mod tests {
         Asset {
             path: "/app/index.html",
             mime: "text/html; charset=utf-8",
+            raw: b"",
             gzip: b"<index>",
             etag: "\"idx\"",
             immutable: false,
@@ -122,6 +116,7 @@ mod tests {
         Asset {
             path: "/app/main-ABC.js",
             mime: "text/javascript; charset=utf-8",
+            raw: b"",
             gzip: b"<js>",
             etag: "\"js\"",
             immutable: true,

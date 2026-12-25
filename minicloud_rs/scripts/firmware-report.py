@@ -1,5 +1,6 @@
 """Make an app image and report flash/static RAM fit. Never opens a port."""
 import os
+import shutil
 import hashlib
 import json
 from datetime import datetime, timezone
@@ -19,6 +20,8 @@ if size > 0x200000:
     raise SystemExit("Image exceeds the existing 2 MiB application partition")
 print(f"Bootloader: {target/'bootloader.bin'}")
 print(f"Partition table: {target/'partition-table.bin'}")
+# Where boardsafe (make image-check, update) looks for it.
+shutil.copyfile(output, target / 'minicloud-c6.bin')
 images = []
 for address, path in [(0, target/'bootloader.bin'), (0x8000, target/'partition-table.bin'), (0x10000, output)]:
     images.append(dict(address=address, path=str(path.resolve()), size=path.stat().st_size,

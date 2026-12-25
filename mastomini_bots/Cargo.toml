@@ -24,7 +24,7 @@ required-features = ["esp32"]
 [features]
 default = ["desktop"]
 desktop = ["miniframework/desktop-tls", "dep:ureq", "dep:rustls", "dep:rustls-pemfile", "dep:webpki-roots"]
-esp32 = ["miniframework/esp32", "dep:esp-idf-svc", "dep:embuild", "bundled-web"]
+esp32 = ["miniframework/esp32", "miniframework/coredump", "dep:esp-idf-svc", "dep:embuild", "bundled-web"]
 http2 = ["miniframework/http2"]
 # Embed the admin app (mastomini_bots_ui); needs `make web` first.
 bundled-web = []

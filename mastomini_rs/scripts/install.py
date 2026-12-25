@@ -2,7 +2,7 @@
 
 Destroys whatever the board holds. Safety rails:
   * refuses a board that already has the mastomini layout (that would wipe a
-    household; use deploy.py to upgrade instead);
+    household; use make update to upgrade instead);
   * requires --confirm-mac with the MAC of the attached board, so the operator
     has identified the physical board;
   * always reads a full backup of the flash (16 MiB on the S3, 32 MiB on
@@ -47,7 +47,7 @@ def main():
     print(f'Current partition table:\n{describe(table)}')
     if table == MASTOMINI_LAYOUT:
         raise SystemExit('REFUSED: this board already runs mastomini. Installing would erase the household.\n'
-                         'Use scripts/deploy.sh to upgrade it.')
+                         'Use make update to upgrade it.')
     print('Plan: full backup, erase ' + ', '.join(ERASE) + ', write bootloader/partition table/application.')
     if args.dry_run:
         print(f'Dry run. To install, rerun with --confirm-mac {mac}')

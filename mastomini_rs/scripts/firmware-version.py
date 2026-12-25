@@ -40,7 +40,6 @@ INPUTS = [
     'mastomini_rs/src',
     'mastomini_rs/assets',
     'shared/status.html',
-    'mastomini_rs/scripts/bundle-web.mjs',
     'mastomini_rs/certs/mastomini.crt',
     'mastomini_rs/certs/household-ca.der',
     'mastomini_rs/certs/certificate.json',
@@ -55,6 +54,7 @@ INPUTS = [
     # miniframework: the HTTP(S) server and board runner are compiled in.
     '../microcontroller/miniframework/crates/miniframework/Cargo.toml',
     '../microcontroller/miniframework/crates/miniframework/src',
+    '../microcontroller/miniframework/tools/bundle-web.mjs',
 ]
 
 

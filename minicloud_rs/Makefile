@@ -35,3 +35,10 @@ firmware: web
 # Signs minicloud.local with mastomini's household CA (never a new CA).
 certs:
 	bash ../../microcontroller/miniframework/tools/certs.sh . minicloud
+
+# The same board commands as every other app: image-check, update, relayout, probe.
+MINIFRAMEWORK ?= ../../microcontroller/miniframework
+BOARD_REGISTRY := boards.py
+BOARD ?= c6
+BOARD_LOCAL := .local
+include $(MINIFRAMEWORK)/tools/board.mk

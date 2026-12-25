@@ -5,7 +5,7 @@ CARGO ?= cargo
 UV ?= uv
 ESP_PYTHON ?= /c/Espressif/python_env/idf5.5_py3.11_env/Scripts/python.exe
 
-.PHONY: help run run-web web web-check ui-test build test lint fmt fmt-check scripts-check smoke client-test conformance conformance-sync docs docs-serve check certs certs-check reissue-cert rotate-certs firmware deploy install boot-log probe-board probe-mdns board-version api-coverage move-export move-import firmware-takeover deploy-takeover
+.PHONY: help run run-web web web-check ui-test build test lint fmt fmt-check scripts-check smoke client-test conformance conformance-sync docs docs-serve check certs certs-check reissue-cert rotate-certs firmware deploy install probe-board probe-mdns board-version api-coverage move-export move-import
 
 help:
 	@printf '%s\n' \
@@ -36,12 +36,9 @@ help:
 	  'make firmware                   Build the ESP32-S3 images (no board access)' \
 	  'make deploy PORT=COM11          Upgrade the app on a mastomini board (DEPLOY.md)' \
 	  'make install PORT=COM11 MAC=..  FIRST INSTALL ONLY: backup, erase, flash (DEPLOY.md)' \
-	  'make boot-log PORT=COM11        Capture the boot log and the board address' \
 	  'make probe-board ADDRESS=ip     Strict read-only check of a running board' \
 	  'make probe-mdns ADDRESS=ip      Compare IP access, mDNS replies and OS name lookup' \
 	  'make board-version ADDRESS=ip   Does the board run this working tree? (exit 1: flash it)' \
-	  'make firmware-takeover BOARD=p4 Build BOARD under the household identity (mastomini, certs/)' \
-	  'make deploy-takeover PORT=COM19 Upgrade the household P4 (the household board since 2026-10-21)' \
 	  'make move-export ADDRESS=ip     Download the household from a board (.local/move/, owner from .env)' \
 	  'make move-import ADDRESS=ip FILE=..  Restore it onto an erased board (spec/board_migration_plan.md)'
 
@@ -91,8 +88,8 @@ conformance-sync:
 # the shell scripts: catches syntax errors in scripts that only run against
 # real hardware.
 scripts-check:
-	$(UV) run --project clienttests python -m py_compile scripts/board.py scripts/boot-log.py \
-	  scripts/deploy.py scripts/firmware-image.py scripts/install.py scripts/probe-board.py scripts/firmware-version.py \
+	$(UV) run --project clienttests python -m py_compile scripts/board.py \
+	  boards.py scripts/firmware-image.py scripts/install.py scripts/probe-board.py scripts/firmware-version.py \
 	  clienttests/conftest.py clienttests/harness.py clienttests/smoke.py clienttests/test_mastodon_py.py \
 	  clienttests/test_https.py clienttests/test_bots_and_pages.py \
 	  clienttests/test_audit_tools.py scripts/api-coverage.py scripts/bench-api.py scripts/bench-desktop.py \
@@ -169,17 +166,19 @@ reissue-cert:
 rotate-certs:
 	bash scripts/rotate-certs.sh --yes
 
-firmware:
-	bash scripts/build-esp32.sh
+# BOARD=household (default) is the P4 everyone uses; p4 and s3 are spare profiles
+# under their own names (boards.py).
+BOARD ?= household
+HOUSEHOLD := MASTOMINI_BOARD=p4 MASTOMINI_HOSTNAME=mastomini MASTOMINI_CERT_DIR=certs HTTP2=1
 
-deploy:
-	bash scripts/deploy.sh "$(PORT)"
+firmware:
+	$(if $(filter household,$(BOARD)),$(HOUSEHOLD),MASTOMINI_BOARD=$(BOARD)) bash scripts/build-esp32.sh
+
+deploy: firmware update
 
 install:
 	bash scripts/install.sh "$(PORT)" --confirm-mac "$(MAC)"
 
-boot-log:
-	"$(ESP_PYTHON)" scripts/boot-log.py --port "$(PORT)"
 
 probe-board:
 	$(UV) run --project clienttests python scripts/probe-board.py --address "$(ADDRESS)"
@@ -191,16 +190,7 @@ board-version:
 # The new board takes the household's name and certificate, so signed-in
 # devices and bots follow it; only once the old board is off.
 #
-# Since 2026-10-21 the household board is the P4: upgrade it with
-# `make deploy-takeover PORT=COM19` (BOARD defaults to p4), not `make deploy`.
-BOARD ?= p4
-TAKEOVER := MASTOMINI_BOARD=$(BOARD) MASTOMINI_HOSTNAME=mastomini MASTOMINI_CERT_DIR=certs HTTP2=1
-
-firmware-takeover:
-	$(TAKEOVER) bash scripts/build-esp32.sh
-
-deploy-takeover:
-	$(TAKEOVER) MASTOMINI_EXPECTED_MAC=e8:f6:0a:e3:6f:a2 bash scripts/deploy.sh "$(PORT)"
+# Since 2026-10-21 the household board is the P4 (BOARD=household, the default).
 
 move-export:
 	$(UV) run --project loadtests python loadtests/household_move.py export --address "$(ADDRESS)"
@@ -210,3 +200,10 @@ move-import:
 
 probe-mdns:
 	$(UV) run --project clienttests python -u scripts/probe-mdns.py --address "$(ADDRESS)"
+
+# The same board commands as every other app: image-check, update, relayout, probe.
+MINIFRAMEWORK ?= ../../microcontroller/miniframework
+BOARD_REGISTRY := boards.py
+BOARD ?= household
+BOARD_LOCAL := .local
+include $(MINIFRAMEWORK)/tools/board.mk

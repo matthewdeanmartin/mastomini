@@ -40,6 +40,10 @@ def main():
     if not candidates:
         raise SystemExit('bootloader.bin not found in the esp-idf-sys build output')
     shutil.copyfile(candidates[-1], out / 'mastomini-bootloader.bin')
+    # The names boardsafe uses (make image-check, update, relayout).
+    if candidates[-1].resolve() != (out / 'bootloader.bin').resolve():
+        shutil.copyfile(candidates[-1], out / 'bootloader.bin')
+    shutil.copyfile(table, out / 'partition-table.bin')
     print(f'Application: {image} ({size} / {APP_LIMIT} bytes)')
     print(f'Partition table: {table}')
     print(f'Bootloader: {out / "mastomini-bootloader.bin"}')

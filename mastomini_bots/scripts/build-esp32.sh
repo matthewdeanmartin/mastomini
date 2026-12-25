@@ -2,6 +2,8 @@
 # Build the ESP32-S3 firmware image. Never opens a serial port.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# miniframework records this folder's commit in the image.
+export MFW_APP_DIR=$(pwd -W 2>/dev/null || pwd)
 if [[ -z "${MASTOMINI_WIFI_SSID:-}" || -z "${MASTOMINI_WIFI_PASSWORD:-}" ]]; then
   have_file=
   for candidate in .env ../.env; do

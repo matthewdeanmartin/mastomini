@@ -3,7 +3,7 @@
 Destroys whatever the board holds. Safety rails:
   * refuses a mastomini board (the household server), by layout and by MAC;
   * refuses a board that already has the mastomini-bots layout (that would
-    erase the bots' settings and keys; use deploy.py to upgrade instead);
+    erase the bots' settings and keys; use make update to upgrade instead);
   * requires --confirm-mac with the MAC of the attached board, so the operator
     has identified the physical board;
   * always reads a full 16 MiB backup first and verifies its size before any
@@ -50,7 +50,7 @@ def main():
     refuse_mastomini(mac, table)
     if table in (BOTS_LAYOUT, BOTS_LAYOUT_V1):
         raise SystemExit('REFUSED: this board already runs mastomini-bots. Installing would erase its settings.\n'
-                         'Use scripts/deploy.sh to upgrade it.')
+                         'Use make update to upgrade it.')
     print('Plan: full backup, erase ' + ', '.join(ERASE) + ', write bootloader/partition table/application.')
     if args.dry_run:
         print(f'Dry run. To install, rerun with --confirm-mac {mac}')

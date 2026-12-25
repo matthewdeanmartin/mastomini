@@ -25,7 +25,7 @@ required-features = ["esp32"]
 default = ["desktop", "http2"]
 # The desktop server: miniframework's connection loop with HTTPS (rustls).
 desktop = ["miniframework/desktop-tls", "dep:fs2", "dep:ureq", "dep:rustls", "dep:rustls-pemfile", "dep:webpki-roots"]
-esp32 = ["miniframework/esp32", "dep:esp-idf-svc", "dep:embuild", "bundled-web"]
+esp32 = ["miniframework/esp32", "miniframework/coredump", "dep:esp-idf-svc", "dep:embuild", "bundled-web"]
 # Transports (miniframework): HTTP and HTTPS are always built; `http2` adds
 # HTTP/2, which browsers choose by ALPN (scripts/build-esp32.sh: HTTP2=1).
 http2 = ["miniframework/http2"]

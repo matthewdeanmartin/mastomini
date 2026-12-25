@@ -191,6 +191,7 @@ fn main() {
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     // Also starts the framework's incident history (/.well-known/incidents).
     esp::init();
+    esp::board_marker(env!("MASTOMINI_MARKER"));
     let peripherals = Peripherals::take()?;
     status_led::start(peripherals.pins);
     log::info!("mastomini {} starting", env!("CARGO_PKG_VERSION"));

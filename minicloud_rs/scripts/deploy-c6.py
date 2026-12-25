@@ -26,7 +26,8 @@ def run(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--port', required=True)
-    parser.add_argument('--expected-mac', default='ac:eb:e6:1e:13:40')
+    # No default: the C6 this once named (ac:eb:e6:1e:13:40) runs Game Matcher now.
+    parser.add_argument('--expected-mac', required=True)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument('--replace', action='store_true')
     mode.add_argument('--update', action='store_true')

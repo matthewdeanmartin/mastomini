@@ -12,7 +12,7 @@
 
 pub mod api;
 pub mod auth;
-pub mod board_status;
+pub use miniframework::rgb_status as board_status;
 pub mod bot;
 pub mod bots;
 #[cfg(feature = "desktop")]

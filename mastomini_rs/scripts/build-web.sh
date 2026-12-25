@@ -8,4 +8,5 @@ if [[ ! -d node_modules ]]; then
 fi
 npm run build
 cd ../mastomini_rs
-node scripts/bundle-web.mjs
+node ../../microcontroller/miniframework/tools/bundle-web.mjs \
+  ../mastomini_ui/dist/mastomini-ui/browser .embuild/web /app

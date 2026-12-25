@@ -1,4 +1,4 @@
-"""Shared board helpers for deploy.py and install.py (esptool 4.x).
+"""Shared board helpers for the build and install.py (esptool 4.x).
 
 MASTOMINI_BOARD picks the board profile: s3 (default, the household's
 ESP32-S3) or p4 (an ESP32-P4 with an ESP32-C6 Wi-Fi companion). The profile

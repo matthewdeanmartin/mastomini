@@ -1,4 +1,4 @@
-"""Shared board helpers for deploy.py and install.py (esptool 4.x).
+"""Shared board helpers for the build and install.py (esptool 4.x).
 
 Adapted from ../mastomini_rs/scripts/board.py, with one more rule: a board
 that runs mastomini (the household's Mastodon server) is never written by
@@ -15,7 +15,7 @@ import sys
 import tempfile
 
 # (type, subtype, offset, size): must match partitions.csv exactly.
-# The first layout (partitions-v1.csv): one app slot. scripts/relayout.py
+# The first layout (partitions-v1.csv): one app slot. make relayout
 # moves a board from it to BOTS_LAYOUT, once.
 BOTS_LAYOUT_V1 = {
     'nvs': (1, 0x02, 0x9000, 0x6000),

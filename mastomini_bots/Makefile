@@ -6,7 +6,7 @@ UV ?= uv
 # mastomini's client-test environment (requests, Mastodon.py, pytest).
 CLIENTTESTS ?= ../mastomini_rs/clienttests
 
-.PHONY: help run run-web build test lint fmt fmt-check web ui-test e2e e2e-llm check scripts-check setup-nanacoin coverage certs reissue-cert firmware deploy install boot-log probe-board
+.PHONY: help run run-web build test lint fmt fmt-check web ui-test e2e e2e-llm check scripts-check setup-nanacoin coverage certs reissue-cert firmware deploy install probe-board
 
 help:
 	@printf '%s\n' \
@@ -27,7 +27,6 @@ help:
 	  'make firmware     Build the ESP32-S3 images (no board access)' \
 	  'make deploy PORT=COM12          Upgrade the app on a mastomini-bots board (DEPLOY.md)' \
 	  'make install PORT=COM12 MAC=..  FIRST INSTALL ONLY: backup, erase, flash (DEPLOY.md)' \
-	  'make boot-log PORT=COM12        Capture the boot log and the board address' \
 	  'make probe-board ADDRESS=ip     Strict read-only check of a running bots board'
 
 HTTPS_PORT ?= 8453
@@ -79,7 +78,7 @@ coverage:
 # syntax errors in scripts that only run against real hardware.
 scripts-check:
 	$(UV) run --project $(CLIENTTESTS) python -m py_compile scripts/board.py scripts/install.py \
-  scripts/deploy.py scripts/relayout.py scripts/credential-inventory.py scripts/boot-log.py scripts/probe-board.py scripts/firmware-image.py scripts/setup-nanacoin.py
+  boards.py scripts/credential-inventory.py scripts/probe-board.py scripts/firmware-image.py scripts/setup-nanacoin.py
 	$(UV) run --no-build scripts/setup-nanacoin.py --help >/dev/null
 	$(UV) run --no-build --with httpx2==2.0.0 python scripts/test_setup_nanacoin.py
 	for f in scripts/*.sh; do bash -n "$$f"; done
@@ -95,23 +94,16 @@ firmware:
 
 ESP_PYTHON ?= /c/Espressif/python_env/idf5.5_py3.11_env/Scripts/python.exe
 
-deploy:
-	bash scripts/deploy.sh "$(PORT)"
+deploy: firmware update
 
 install:
 	bash scripts/install.sh "$(PORT)" --confirm-mac "$(MAC)"
 
-# One time, over USB: from the first (single-slot) layout to the OTA layout.
-# Keeps settings, keys, bot memory and Wi-Fi; backs up nvs and store first.
-relayout: firmware
-	bash -c 'source scripts/esp-python.sh && "$$esp_python" scripts/relayout.py --port "$(PORT)" \
-	  --images "$$images" --backup-dir .local/relayout-backups --confirm-mac "$(MAC)"'
-
-# Every update after that, over Wi-Fi: build, sign (the household key in
+# An update over Wi-Fi: build, sign (the household key in
 # miniframework/.local/ota) and send with this build machine's deploy key.
 MF := ../../microcontroller/miniframework
 ifndef MASTOBOTS_OTA_VERSION
-MASTOBOTS_OTA_VERSION := $(shell git rev-parse --short HEAD)$(shell git diff --quiet || echo +)-$(shell date -u +%Y%m%d%H%M%S)
+MASTOBOTS_OTA_VERSION := $(shell bash -c 'plus=; git diff --quiet 2>/dev/null || plus=+; echo "$$(git rev-parse --short HEAD)$$plus-$$(date -u +%Y%m%d%H%M%S)"')
 endif
 export MASTOBOTS_OTA_VERSION
 BOTS_URL ?= https://mastomini-bots.local
@@ -123,8 +115,6 @@ ota: firmware
 	  C:/tmp/mmb/xtensa-esp32s3-espidf/release/mastomini-bots-esp32.bin ../../.local/ota/mastomini-bots.mfw
 	bash $(MF)/tools/ota-push.sh $(BOTS_URL) $(MF)/.local/ota/mastomini-bots.mfw .env MASTOBOTS_OTA_KEY certs/household-ca.crt
 
-boot-log:
-	"$(ESP_PYTHON)" scripts/boot-log.py --port "$(PORT)"
 
 probe-board:
 	$(UV) run --project $(CLIENTTESTS) python scripts/probe-board.py --address "$(ADDRESS)"
@@ -132,3 +122,10 @@ probe-board:
 .PHONY: credential-inventory
 credential-inventory:
 	$(UV) run --project $(CLIENTTESTS) python scripts/credential-inventory.py "$(BACKUP)" $(VERIFY)
+
+# The same board commands as every other app: image-check, update, relayout, probe.
+MINIFRAMEWORK ?= ../../microcontroller/miniframework
+BOARD_REGISTRY := boards.py
+BOARD ?= s3
+BOARD_LOCAL := .local
+include $(MINIFRAMEWORK)/tools/board.mk

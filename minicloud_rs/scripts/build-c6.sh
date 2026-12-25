@@ -2,6 +2,8 @@
 # Compile only. No serial port, erase, format or flash commands.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# miniframework records this folder's commit in the image.
+export MFW_APP_DIR=$(pwd -W 2>/dev/null || pwd)
 if [[ ${MINICLOUD_CONFIG_LOADED:-0} != 1 && -f .env ]]; then
   task_bash="$BASH"
   if command -v cygpath >/dev/null 2>&1; then task_bash="$(cygpath -m "$task_bash")"; fi

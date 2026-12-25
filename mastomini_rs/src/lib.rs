@@ -9,7 +9,7 @@
 pub mod api;
 pub mod auth;
 pub mod avatar;
-pub mod board_status;
+pub use miniframework::rgb_status as board_status;
 pub mod captive;
 pub mod codec;
 pub mod crypto;

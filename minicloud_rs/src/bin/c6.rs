@@ -38,6 +38,8 @@ fn main() {
 
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     esp::init();
+    // boardsafe refuses to install an image without this board's marker.
+    esp::board_marker("MINICLOUD-BOARD:c6:minicloud.local;");
     let token = option_env!("MINICLOUD_ADMIN_TOKEN")
         .filter(|s| s.len() >= 7)
         .ok_or("set a 7+ character MINICLOUD_ADMIN_TOKEN before building firmware")?;

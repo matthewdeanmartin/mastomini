@@ -72,7 +72,6 @@ const FINGERPRINT_INPUTS: [&str; 25] = [
     "mastomini_rs/src",
     "mastomini_rs/assets",
     "shared/status.html",
-    "mastomini_rs/scripts/bundle-web.mjs",
     "mastomini_rs/certs/mastomini.crt",
     "mastomini_rs/certs/household-ca.der",
     "mastomini_rs/certs/certificate.json",
@@ -87,6 +86,7 @@ const FINGERPRINT_INPUTS: [&str; 25] = [
     // miniframework: the HTTP(S) server and board runner are compiled in.
     "../microcontroller/miniframework/crates/miniframework/Cargo.toml",
     "../microcontroller/miniframework/crates/miniframework/src",
+    "../microcontroller/miniframework/tools/bundle-web.mjs",
 ];
 
 fn test_only(name: &str) -> bool {
@@ -189,6 +189,17 @@ fn build_identity(root: &Path) {
         "cargo:rustc-env=MASTOMINI_BUILD_FINGERPRINT={}",
         fingerprint(repo)
     );
+    // boardsafe refuses to install an image without its board's marker (boards.py).
+    println!("cargo:rerun-if-env-changed=MASTOMINI_BOARD");
+    println!("cargo:rerun-if-env-changed=MASTOMINI_HOSTNAME");
+    let board = std::env::var("MASTOMINI_BOARD").unwrap_or_else(|_| "s3".into());
+    let host = std::env::var("MASTOMINI_HOSTNAME").unwrap_or_else(|_| "mastomini".into());
+    let id = if board == "p4" && host == "mastomini" {
+        "household"
+    } else {
+        &board
+    };
+    println!("cargo:rustc-env=MASTOMINI_MARKER=MASTOMINI-BOARD:{id}:{host}.local;");
     let commit = git(repo, &["rev-parse", "--short=12", "HEAD"]).unwrap_or_default();
     println!("cargo:rustc-env=MASTOMINI_BUILD_COMMIT={commit}");
     let dirty = git(repo, &["status", "--porcelain", "--untracked-files=no"])
