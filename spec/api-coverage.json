@@ -2600,7 +2600,7 @@
     "mastomini_rs/src/domain/filters.rs": "af3bbace08660319e51ab7ffa1745977bdb3edbebadbfaa2c1f7cb3123f0c41b",
     "mastomini_rs/src/domain/follow_requests.rs": "1e460a707c1db7ccebe03e1dd5b83948ace8acb38939460cd947c91421bfe6ed",
     "mastomini_rs/src/domain/lists.rs": "0933ed3e97b54c0193d08731b3bf654db5240571b9f09045568d24b99179debb",
-    "mastomini_rs/src/domain/mod.rs": "f023107d2bd0ec4e1c440cf054e7d4083a829fa5340f4c998b3cc68952b2e6d2",
+    "mastomini_rs/src/domain/mod.rs": "e02aaf5ad9f93157b40e872e1ea0d4017355f483d0e0bbea0f99265e0dfd4ac6",
     "mastomini_rs/src/domain/moderation.rs": "0054a4d10cc71afd1476f23eadd1a323e6a4c72eae7de2f071ab446f34681cfc",
     "mastomini_rs/src/domain/oauth.rs": "26883231a7ffa714c01c739baf04fd087f59262715a04b520b69e240e8c91d50",
     "mastomini_rs/src/domain/polls.rs": "0bb82ebbdeec3f917f56990884b25e211b7e77781f8af018171bf96683bfefbd",
@@ -2621,6 +2621,8 @@
     "mastomini_rs/src/api/remote.rs": "7afa0c7bc2bad340dbfe4a481e8173409c9c925a5ddb14ddf2f9d51922e6b70a",
     "mastomini_rs/src/api/remote_search.rs": "214c1f5d97f9c31edbbb491e57b6b2ffb3e9c799aa9f9b28192513b43518f0a5",
     "mastomini_rs/src/api/shoji.rs": "e106654c9d509b42a1ffb30bcef82689397fa97814ed97ab3622bcacfa220aaa",
-    "mastomini_rs/src/domain/remote.rs": "69f89a297d313996f093372d834141e78dd22c22039c1baab098ba432dd0b92f"
+    "mastomini_rs/src/domain/remote.rs": "69f89a297d313996f093372d834141e78dd22c22039c1baab098ba432dd0b92f",
+    "mastomini_rs/src/domain/load.rs": "f28f688902431f31491e2038295f931261e66167fb2dc4bbba6ef62ae518d966",
+    "mastomini_rs/src/domain/state.rs": "50e942857f773c76f801eda31c7b5a0391e5f61d7b22617e12e071cac906e91a"
   }
 }
