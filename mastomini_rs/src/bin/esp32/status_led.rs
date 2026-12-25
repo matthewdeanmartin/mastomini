@@ -60,6 +60,10 @@ pub fn start(pins: Pins) {
             }
             Ok(Some(LedPin::Gpio38)) => pins.gpio38.into(),
             Ok(Some(LedPin::Gpio48)) => pins.gpio48.into(),
+            Ok(Some(LedPin::Gpio15)) => {
+                log::warn!("Status LED disabled: GPIO15 is the ESP32-S2's plain LED");
+                return;
+            }
             Err(e) => {
                 log::warn!("Status LED configuration: {e}");
                 return;
