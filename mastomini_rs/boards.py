@@ -13,7 +13,7 @@ BOARDS = {
     'household': Board(
         id='household', name='ESP32-P4-WIFI6 (the household server)', app='mastomini', chip='esp32p4',
         target='riscv32imafc-esp-espidf', flash_size='32MB', bootloader_offset=0x2000,
-        hostname='mastomini.local', mac='e8:f6:0a:e3:6f:a2', target_dir='C:/tmp/mmr-p4',
+        hostname='mastomini.local', mac='e8:f6:0a:e3:6f:a2', target_dir='C:/tmp/mmr-p4', baud=921600,
         binary='mastomini-esp32', partitions='partitions.csv',
         web_dir='', root=ROOT, cert='mastomini', ca='certs/household-ca.crt'),
     'p4': Board(
