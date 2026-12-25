@@ -50,7 +50,8 @@
           "options": { "proxyConfig": "proxy.conf.mjs" }
         },
         "test": {
-          "builder": "@angular/build:unit-test"
+          "builder": "@angular/build:unit-test",
+          "options": { "runnerConfig": "vitest.config.mts" }
         }
       }
     }

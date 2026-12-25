@@ -7,7 +7,7 @@ Scope: pinned mastodon_mock OpenAPI + its REST checklist + mastomini's additiona
 This includes versions newer than advertised 4.3. It is not a claim of complete Mastodon parity.
 Path parameter names are normalized to `{id}` (including names, tags and group keys).
 
-**285 method/path pairs:** 90 excluded, 176 implemented, 0 missing, 5 partial, 14 stub.
+**286 method/path pairs:** 90 excluded, 177 implemented, 0 missing, 5 partial, 14 stub.
 
 `implemented` means a substantive local handler, not certification of every parameter;
 `partial` has explicit behavioral limits; `stub` is a neutral/no-op handler;
@@ -275,6 +275,7 @@ Path parameter names are normalized to `{id}` (including names, tags and group k
 | DELETE | `/api/v1/media/{id}` | **excluded** | [mod.rs](../mastomini_rs/src/api/mod.rs) | Deliberate v1 omission (spec/04 Tier 3); no handler (404). |
 | GET | `/api/v1/media/{id}` | **excluded** | [mod.rs](../mastomini_rs/src/api/mod.rs) | Deliberate v1 omission (spec/04 Tier 3); no handler (404). |
 | PUT | `/api/v1/media/{id}` | **excluded** | [mod.rs](../mastomini_rs/src/api/mod.rs) | Deliberate v1 omission (spec/04 Tier 3); no handler (404). |
+| POST | `/api/v1/polls/{id}/close` | **implemented** | [statuses.rs](../mastomini_rs/src/api/statuses.rs) | mastomini extension, not in Mastodon: a poll's author ends it early. Advertised in the instance document. |
 | GET | `/api/v1/profile` | **implemented** | [social.rs](../mastomini_rs/src/api/social.rs) | Alias of verify/update credentials with read:accounts/write:accounts scopes; generated avatars only. |
 | PATCH | `/api/v1/profile` | **partial** | [social.rs](../mastomini_rs/src/api/social.rs) | Alias of verify/update credentials with read:accounts/write:accounts scopes; generated avatars only. |
 | DELETE | `/api/v1/profile/avatar` | **partial** | [social.rs](../mastomini_rs/src/api/social.rs) | Idempotently returns profile with generated defaults; uploaded avatars/headers remain unsupported. |
