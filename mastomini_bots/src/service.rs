@@ -289,7 +289,7 @@ impl<S: KvStore> Service<S> {
     }
 
     /// Saves a complete snapshot atomically, without dropping state.
-    fn save(&mut self, i: usize) -> Result<(), String> {
+    pub(crate) fn save(&mut self, i: usize) -> Result<(), String> {
         let id = self.infos[i].id;
         let result = crate::record_store::save(&mut self.store, id, &self.records[i]);
         if let Err(e) = &result {
@@ -307,7 +307,9 @@ impl<S: KvStore> Service<S> {
 
     /// Bot `i`'s settings with their values.
     pub fn settings(&self, i: usize) -> Settings {
-        Settings::new(self.bots[i].settings(), self.records[i].settings.clone())
+        let mut specs = self.bots[i].settings();
+        crate::model_profile::fields(self.infos[i].id, &mut specs);
+        Settings::new(specs, self.records[i].settings.clone())
     }
 
     /// When bot `i` runs, from its settings.
@@ -505,7 +507,7 @@ impl<S: KvStore> Service<S> {
                     slot_ms,
                     instance: self.records[i].config.instance.clone(),
                     token: self.records[i].config.token.clone(),
-                    settings: self.settings(i),
+                    settings: crate::model_profile::resolve(self.infos[i].id, self.settings(i)),
                     state,
                     openrouter: Some(self.openrouter.clone()).filter(|c| !c.key.is_empty()),
                     uses_llm: self.infos[i].uses_llm,

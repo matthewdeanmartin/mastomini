@@ -1,5 +1,11 @@
 # Deploy mastomini-bots to its ESP32-S3 board
 
+## December 20, 2026 · Household bots B1–B5
+
+Verified the board MAC `ac:a7:04:2c:38:b8` over household TLS. The first signed network deployment moved from `ota_0` to `ota_1` and kept `d91019c+-20261220174004` after the trial minute. The app used 2,900,128 of 4,194,304 bytes. The signed bundle was 2,900,428 bytes with SHA-256 `3aeab4ed775aeebdfeec2ba46208b05db6d9113a8cc84c894ff384c8fe11394c`.
+
+The read-only board probe and health checks passed. Anonymous requests for the SRE overview and Fishtank preview received HTTP 401. No live test posts were requested. See the [operator guide](HOUSEHOLD.md).
+
 ## 2026-11-05: SRE warning confirmation and event history deployed
 
 - Native USB COM15 identified by USB serial and chip MAC `ac:a7:04:2c:38:b8`.
@@ -138,7 +144,7 @@ gitignored `MASTOBOTS_OTA_KEY` in `.env`. Never print or replace either key.
 The push helper pins the resolved IP while retaining TLS hostname checks.
 Wait for the new version to return and finish its approximately 60-second
 trial, then run the read-only board probe. Record the version and slot.
-The first successful network update is still pending on bots.
+The December 20 deployment above verified the network update path.
 
 `make deploy PORT=...` is USB recovery for an **already migrated** board:
 it erases `otadata` and writes `ota_0`, preserving data partitions. It refuses

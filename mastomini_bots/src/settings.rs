@@ -216,6 +216,11 @@ impl Settings {
         Settings { specs, values }
     }
 
+    /// Changes only the in-memory job copy. Never used for a settings save.
+    pub(crate) fn for_job(&mut self, key: &str, value: &str) {
+        self.values.insert(key.into(), value.into());
+    }
+
     pub fn specs(&self) -> &[Setting] {
         &self.specs
     }

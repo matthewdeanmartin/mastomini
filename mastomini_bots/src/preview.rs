@@ -65,11 +65,15 @@ fn jpeg_rgb(jpeg: &[u8], max_px: u16) -> Result<(Vec<u8>, u16, u16), String> {
         PixelFormat::RGB24 => raw,
         PixelFormat::L8 => raw.iter().flat_map(|&v| [v, v, v]).collect(),
         PixelFormat::L16 => raw
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .flat_map(|v| [v[0], v[0], v[0]])
             .collect(),
         PixelFormat::CMYK32 => raw
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .flat_map(|p| {
                 let k = u16::from(255 - p[3]);
                 [p[0], p[1], p[2]].map(|c| ((255 - u16::from(c)) * k / 255) as u8)

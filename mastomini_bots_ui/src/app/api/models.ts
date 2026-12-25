@@ -55,6 +55,7 @@ export interface SettingField {
 }
 
 export interface Bot {
+  paused_ballot?: boolean;
   instructions_url?: string;
   profile_error?: string | null;
   profile_published?: boolean;
@@ -85,7 +86,15 @@ export interface Bot {
 }
 
 /** `GET /api/v1/integrations/openrouter`. */
+type Spending = { error: string } | {
+  year: number;
+  calls: number;
+  used_usd: number;
+  unsettled: number;
+};
+
 export interface OpenRouterStatus {
+  annual_budget?: { limit_usd: number; hobby: Spending };
   key_set: boolean;
   /** Empty: the default. */
   model: string;

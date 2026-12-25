@@ -102,6 +102,28 @@ import { bytes, duration, when } from './format';
       Make a key at openrouter.ai (Keys), with a credit limit: every model call is billed.
     </p>
     @if (openRouter(); as o) {
+      @if (o.annual_budget; as budget) {
+        <div class="panel">
+          <strong>OpenRouter spending on this board</strong>
+          @if (budget.hobby; as entry) {
+            <p>
+              Hobby bots
+              @if ('error' in entry) {
+                <span class="error">{{ entry.error }}</span>
+              } @else {
+                &#36;{{ entry.used_usd.toFixed(5) }}
+                of &#36;{{ budget.limit_usd.toFixed(2) }}
+                @if (entry.year) { in {{ entry.year }} UTC }
+                · {{ entry.calls }} attempts · {{ entry.unsettled }} estimated
+              }
+            </p>
+          }
+          <p class="muted small">
+            This total covers the last active calendar year, starting with this upgrade.
+            Missing bills count at the reserved amount. SRE runs locally for $0.
+          </p>
+        </div>
+      }
       <form class="panel" (ngSubmit)="saveOpenRouter()">
         <label for="or-key">API key</label>
         <input
@@ -122,8 +144,9 @@ import { bytes, duration, when } from './format';
           [placeholder]="o.default_model"
         />
         <p class="muted small">
-          An OpenRouter model id. Empty: {{ o.default_model }}. A bot's own Model setting overrides
-          it.
+          Leave blank for {{ o.default_model }}. Turn off Use tested models on a bot to use
+          its saved model or this default. All calls require a provider charging at most
+          $0.30 per million input tokens and $1 per million output tokens with no request fee.
         </p>
         <button class="btn" type="submit" [disabled]="busy()">Save</button>
         @if (o.key_set) {

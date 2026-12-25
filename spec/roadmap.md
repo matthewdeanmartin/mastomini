@@ -1,5 +1,7 @@
 # Roadmap
 
+The [household bot roadmap](../mastomini_bots/ROADMAP.md) covers SRE incidents, follower access, voting, the aquarium, model comparisons and new bots. B3 added an optional author-only poll close operation on Mastomini.
+
 Work runs in **sprints**. Everything is made to work and proven on the Windows
 desktop build first. The board comes after the desktop build behaves like a
 Mastodon server for real clients. Certificates and the household CA come last,

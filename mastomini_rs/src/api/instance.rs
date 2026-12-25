@@ -40,6 +40,7 @@ fn polls_config() -> Value {
         "max_characters_per_option": crate::domain::MAX_POLL_OPTION_CHARS,
         "min_expiration": 300,
         "max_expiration": 604800,
+        "author_close": "/api/v1/polls/{id}/close",
     })
 }
 

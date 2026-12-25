@@ -328,6 +328,12 @@ pub(crate) fn polls<S: Store>(c: &mut Call<'_, S>, method: &str, seg: &[&str]) -
             let viewer = c.user_scoped("read:statuses")?;
             poll_reply(c, c.id(id)?, viewer)
         })(),
+        ("POST", ["api", "v1", "polls", id, "close"]) => (|| {
+            let viewer = c.user_scoped("write:statuses")?;
+            let id = c.id(id)?;
+            c.svc.close_poll(viewer, id, c.now).map_err(fail)?;
+            poll_reply(c, id, viewer)
+        })(),
         ("POST", ["api", "v1", "polls", id, "votes"]) => (|| {
             let viewer = c.user_scoped("write:statuses")?;
             let id = c.id(id)?;

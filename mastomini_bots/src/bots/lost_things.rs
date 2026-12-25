@@ -66,7 +66,7 @@ impl Bot for LostThings {
                     pending.clone()
                 } else {
                     let input = format!("Item: {item}\nClaim: {}\nReturn one line: ACCEPT: explanation or REJECT: explanation. Maximum {} characters including the verdict.", crate::text::fit(&p.text, 600), limit);
-                    let output = story::generate(run, RULES, &input)?;
+                    let output = story::generate(run, "claim", RULES, &input)?;
                     verdict(&output)?;
                     run.state.insert(pending_key.clone(), output.clone());
                     output
@@ -105,7 +105,7 @@ impl Bot for LostThings {
             } else {
                 let recent = run.state.get("last_item").cloned().unwrap_or_default();
                 let input = format!("Create today's discovery, item {number}. Write only an object, its provenance and a short claimant challenge. Do not write ITEM, a number, or a title prefix. Maximum {} characters. Do not repeat recent items:\n{recent}", limit.min(120).saturating_sub(prefix.len()));
-                let output = story::generate(run, RULES, &input)?;
+                let output = story::generate(run, "item", RULES, &input)?;
                 let output =
                     story::status(run, &item_title(number, &output), limit.min(120), None).text;
                 run.state.insert("pending_item".into(), output.clone());

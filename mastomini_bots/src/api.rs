@@ -84,6 +84,7 @@ fn bot_json<S: KvStore>(svc: &Service<S>, i: usize, now: Option<u64>) -> Value {
         "instance": rec.config.instance,
         "key_set": !rec.config.token.is_empty(),
         "running": rt.running,
+        "paused_ballot": info.id=="shoebox" && rec.state.contains_key("paused"),
         "queued": rt.manual_requested || rt.check_requested || rt.model_check_requested,
         "next_run_at": now.and_then(|n| svc.next_run(i, n)).map(iso),
         "retrying": rt.retry_at.is_some(),
@@ -100,6 +101,7 @@ fn openrouter_json<S: KvStore>(svc: &Service<S>) -> Value {
         "key_set": !svc.openrouter.key.is_empty(),
         "model": svc.openrouter.model,
         "default_model": crate::openrouter::DEFAULT_MODEL,
+        "annual_budget":crate::spending::status(&svc.store),
         "used_by": svc.infos.iter().filter(|i| i.uses_llm).map(|i| i.id).collect::<Vec<_>>(),
     })
 }
@@ -304,6 +306,44 @@ pub fn handle<S: KvStore>(
                 "utc_week": svc.records[i].state.get("admin_week")}),
             ))
         }
+        ("GET", ["bots", "fishtank", "preview"]) => {
+            let i = find(svc, "fishtank")?;
+            let now = now.ok_or_else(|| Response::error(503, "Clock not set"))?;
+            let view = crate::bots::fishtank::preview(&svc.settings(i), &svc.records[i].state, now)
+                .map_err(|e| Response::error(422, &e))?;
+            Ok(Response::ok(view).with_header("Cache-Control", "no-store"))
+        }
+        ("POST", ["bots", "sre", "maintenance"]) => {
+            let i = find(svc, "sre")?;
+            let now = now.ok_or_else(|| Response::error(503, "Clock not set"))?;
+            let host = str_field(&body, "host");
+            let minutes = body["minutes"]
+                .as_u64()
+                .filter(|v| matches!(v, 0 | 30 | 60 | 120))
+                .ok_or_else(|| Response::error(422, "Choose 0, 30, 60 or 120 minutes"))?;
+            if svc.runtime[i].running {
+                return Err(Response::error(409, "Wait for the current check"));
+            }
+            if !crate::bots::sre::targets(&svc.settings(i))
+                .iter()
+                .any(|base| crate::bots::sre::host(base) == host)
+            {
+                return Err(Response::error(404, "Unknown board"));
+            }
+            let previous = svc.records[i].state.clone();
+            let until = if minutes > 0 {
+                now + minutes * 60000
+            } else {
+                0
+            };
+            crate::bots::sre::maintenance(&mut svc.records[i].state, host, until)
+                .map_err(|e| Response::error(409, &e))?;
+            if let Err(e) = svc.save(i) {
+                svc.records[i].state = previous;
+                return Err(Response::error(503, &e));
+            }
+            Ok(Response::ok(json!({"until":until})))
+        }
         ("GET", ["bots", "sre", "overview"]) => {
             let i = find(svc, "sre")?;
             let mut body = crate::bots::sre::overview(
@@ -396,6 +436,25 @@ pub fn handle<S: KvStore>(
             svc.configure(i, update, now)
                 .map_err(|e| Response::error(422, &e))?;
             Ok(Response::ok(bot_json(svc, i, now)))
+        }
+        ("POST", ["bots", "shoebox", "reopen"]) => {
+            let i = find(svc, "shoebox")?;
+            if now.is_none()
+                || svc.enrollment.is_busy()
+                || svc.runtime[i].running
+                || svc.runtime[i].manual_requested
+                || !svc.records[i].state.contains_key("paused")
+                || svc.records[i].state.contains_key("reopen")
+            {
+                return Err(Response::error(
+                    409,
+                    "Wait for a paused ballot and an idle bot",
+                ));
+            }
+            svc.request(i, JobKind::Manual, now)
+                .map_err(|e| Response::error(422, &e))?;
+            svc.records[i].state.insert("reopen".into(), "yes".into());
+            Ok(Response::json(202, &bot_json(svc, i, now)))
         }
         ("POST", ["bots", id, action @ ("run" | "check" | "check-model")]) => {
             if svc.enrollment.is_busy() && svc.enrollment.rows.iter().any(|row| row.id == *id) {

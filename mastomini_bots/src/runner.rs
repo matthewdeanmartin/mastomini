@@ -31,7 +31,16 @@ pub fn tick<S: KvStore>(
                 .unwrap_or_else(|e| e.into_inner())
                 .checkpoint(job, state)
         };
-        let outcome = execute_checkpointed(&bots, job, http, started, Some(&mut checkpoint));
+        let outcome = if job.uses_llm {
+            let mut meter = crate::spending::Meter {
+                service: svc,
+                http,
+                now: started,
+            };
+            execute_checkpointed(&bots, job, &mut meter, started, Some(&mut checkpoint))
+        } else {
+            execute_checkpointed(&bots, job, http, started, Some(&mut checkpoint))
+        };
         let finished = now().unwrap_or(started);
         svc.lock()
             .unwrap_or_else(|e| e.into_inner())

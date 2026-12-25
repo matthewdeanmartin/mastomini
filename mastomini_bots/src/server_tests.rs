@@ -115,6 +115,30 @@ fn framework_preserves_sessions_secure_flag_and_private_cache_policy() {
     assert!(bots.starts_with("HTTP/1.1 200"), "{bots}");
     assert!(bots.contains("Cache-Control: no-store\r\n"));
     assert!(!bots.contains(&token));
+    let guest = call(
+        &site,
+        "GET",
+        shoji_ui::PATH,
+        &[("Accept", "application/json")],
+        &[],
+        true,
+    );
+    assert_eq!(body(&guest)["account"], "");
+    let roster = call(
+        &site,
+        "GET",
+        shoji_ui::PATH,
+        &[
+            ("Authorization", &authorized),
+            ("Accept", "application/json"),
+        ],
+        &[],
+        true,
+    );
+    assert_eq!(body(&roster)["account"], "Administrator");
+    assert!(!roster.contains(&token));
+    assert!(!roster.contains("test password"));
+    assert!(!roster.contains("settings"));
 }
 
 #[test]

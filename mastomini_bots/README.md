@@ -1,5 +1,7 @@
 # mastomini-bots (proof of concept)
 
+[B1–B5 operator guide](HOUSEHOLD.md) · [Household bot roadmap](ROADMAP.md) · SRE, Shoebox, Fishtank, model comparisons and ten new ideas.
+
 Many Mastodon bots on their own ESP32-S3, with an admin site that shows what
 they are doing. Tuned for [mastomini](../mastomini_rs) at `mastomini.local`,
 but a bot can post to any Mastodon server.
@@ -23,7 +25,7 @@ Bots in this build:
 | `mars_rover` | Mars Expedition: a seeded rover exploring an 8×8 Mars map. Polls commands every 5 minutes; daily mission log at noon. Its game state lives in checkpoints in the mission thread. No model calls. |
 | `nana_news` | NanaCoin news: twice a day (08:00, 20:00) posts what happened in the economy — lottos, listings, loan requests… One checkbox per category; crowded categories roll up into one line. Needs a NanaCoin read key. |
 | `feeds` | Feeds from other servers: each night (03:00 by default) fetches the RSS feeds of accounts household members follow on other servers, makes small JPEG previews of their pictures, and hands both to mastomini with a device key from its admin page. Never posts. Design: [`spec/remote_follow_rss.md`](../spec/remote_follow_rss.md). |
-| `sre` | SRE digest: at 07:30 reads every board's `/.well-known/ops/health` (miniframework `ops` feature) and posts a followers-only headline with what is wrong and what changed since yesterday, plus one reply per unhealthy board. Read-only; a model may optionally write the headline. Design: [`spec/OPS.md`](../../microcontroller/miniframework/spec/OPS.md). |
+| `sre` | SRE defaults to checking each board's `/.well-known/ops/health` every five minutes. The default feed publishes a daily digest and groups outages after three misses. Legacy mode can still post every change. See the [operations guide](../../microcontroller/miniframework/spec/OPS.md). |
 | `trader_1` … `trader_6` | NanaCoin traders: each a bot member with its own money, key and strategy (forex band, lotto, borrower, bot bank, steady buyer, rebalancer, mean reversion). Dry run until turned off; posts its trades when it has a Mastodon key. |
 
 `llm_reply` and `llm_post` are one bot type (`src/bots/llm.rs`) listed twice
@@ -59,8 +61,8 @@ on the same entry for both to share a character's conversation history.
 
 Configure **Tank seed**, **Start date (YYYY-MM-DD)**, zone and posting time,
 then connect a Mastodon account and enable `fishtank`. Keep seed, start date
-and zone fixed for continuity. Four distinct fish move one grid square per
-iteration, bounce at walls and avoid occupied squares. Every run recreates
+and zone fixed for continuity. The original eight creatures start in four rows of water
+beneath a row of air. Compare four, six and eight with **Compare tanks** before changing **Residents**. The board records the first day of each change, preserving earlier days. Species, neighbors and trails affect movement. Every run recreates
 the initial tank and advances `local_slot_date - start_date + 1` iterations.
 Thus 36 days after the start it posts iteration 37, including after skipped
 days or a restart. Before the start date it posts nothing. A late retry uses
@@ -201,11 +203,14 @@ which holds API keys, so it is gitignored.
 ## Language models (OpenRouter)
 
 **Device → OpenRouter** holds one API key and a default model for the whole
-device. The default model is `google/gemma-4-31b-it`: cheap, and what
-mawkingbird uses. Make the key at openrouter.ai with a credit limit.
+device. The fallback model is `google/gemma-4-31b-it`. Make the key at openrouter.ai with a credit limit.
 
-The key goes in and never comes back out. A bot can use another model in its
-own **Model** setting. **Test OpenRouter (1 model request)** explicitly makes
+The key goes in and never comes back out. The [measured presets](MODEL_REPORT.md)
+choose a model by task. Disable **Use tested models** to use the saved **Model**
+or the device fallback. Custom models share the same provider price limits.
+The device reserves costs before each request against its $2.90 UTC calendar-year
+budget. Costs before this upgrade and other clients using the same key are excluded.
+The SRE feed and legacy headlines both run without OpenRouter. **Test OpenRouter (1 model request)** explicitly makes
 one tiny completion to show OpenRouter answers. The ordinary Mastodon key
 check never calls OpenRouter.
 
@@ -486,14 +491,14 @@ These are data-layout budgets, not measured ESP32 peak TLS/HTTP heap usage.
 ## Civilization in a Shoebox and Bureau of Lost Things
 
 Two additional bots appear in the admin catalogue, disabled until configured.
-Both use the Device page's OpenRouter model (Gemma by default), and each should
-have its own Mastodon bot account and API key.
+Shoebox uses Gemma 4 26B. Lost Things uses Mistral Small for items and Gemma 4 26B for claims. Each should have its own Mastodon bot account and API key.
 
 - **Civilization in a Shoebox** (`shoebox`) runs daily at noon Eastern by default.
   It starts with three inhabitants and publishes a single-choice poll. Polls
-  close after 23 hours; a run waits if the previous poll is still open. Highest
-  vote count wins, with random ties; an empty vote chooses randomly among all
-  options. Gemma follows `src/bots/shoebox_rules.txt`, carrying a bounded summary
+  run for up to seven days. Empty polls reopen by default without calling OpenRouter.
+  Turn off **Reopen empty polls** to pause until a manual reopening. Mastomini
+  supports optional early closure after 12 hours and one or two votes.
+  A positive tie is broken once. The configured model follows `src/bots/shoebox_rules.txt`, carrying a bounded summary
   of the current game. Victory or extinction starts a new game on the following
   day. Malformed model output is rejected. Generated turns survive ordinary
   failed-run retries, and posting uses a stable game/turn idempotency key.

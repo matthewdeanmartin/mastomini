@@ -103,6 +103,20 @@ interface Draft {
           <dt>{{ isReply(bot) ? 'Checks' : 'Runs' }}</dt>
           <dd>{{ bot.runs }} ({{ bot.failures }} failed)</dd>
         </dl>
+        @if (bot.paused_ballot) {
+          <button class="btn" type="button" [disabled]="bot.running || bot.queued" (click)="act(bot,'reopen')">Reopen this choice</button>
+        }
+        @if (bot.id === 'fishtank') {
+          <button class="btn btn--quiet" type="button" (click)="previewTank()">{{ frames().length ? 'Close preview' : 'Compare tanks' }}</button>
+          @if (frames().length) {
+            <p>Preview of the next unpublished day. Choose Residents in Settings to apply.</p>
+            <div style="display:flex;flex-wrap:wrap;gap:1rem">
+              @for (f of frames(); track f.residents) {
+                <div><strong>{{ f.residents }} residents</strong><pre style="font-size:clamp(12px,3vw,18px);line-height:1.35">{{ f.frame }}</pre></div>
+              }
+            </div>
+          }
+        }
         <button class="btn" type="button" (click)="act(bot, 'run')"
                 [disabled]="!bot.ready || bot.running || bot.queued">{{ isReply(bot) ? 'Check mentions now' : 'Run now' }}</button>
         <button class="btn btn--quiet" type="button" (click)="act(bot, 'check')"
@@ -244,9 +258,17 @@ export class BotsPage implements OnInit, OnDestroy {
     }
   }
 
-  protected async act(bot: Bot, action: 'run' | 'check' | 'check-model' | 'profile'): Promise<void> {
+  protected readonly frames = signal<{residents:number,frame:string}[]>([]);
+  protected async previewTank(): Promise<void> {
+    try {
+      this.frames.set(this.frames().length ? [] : (await this.session.previewTank()).frames);
+    } catch (e) { this.error.set(describe(e)); }
+  }
+
+  protected async act(bot: Bot, action: 'reopen' | 'run' | 'check' | 'check-model' | 'profile'): Promise<void> {
     this.error.set('');
     try {
+      if (action === 'reopen' && !confirm('Publish the same question and choices again?')) return;
       await this.session.request(bot.id, action);
       await this.load();
     } catch (e) {

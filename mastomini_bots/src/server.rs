@@ -143,6 +143,66 @@ impl<S: KvStore + 'static> miniframework::Service for Bots<S> {
                 secure: req.secure,
             };
             let mut service = self.shared.lock().unwrap_or_else(|e| e.into_inner());
+            if (req.method, req.path) == ("GET", shoji_ui::PATH) {
+                let mut screen = shoji_ui::Screen::new(
+                    "Bot Manager",
+                    &[
+                        ("All bots", "?page=home"),
+                        ("Enabled", "?page=enabled"),
+                        ("Failures", "?page=failed"),
+                    ],
+                );
+                if request
+                    .bearer()
+                    .is_some_and(|t| service.sessions.valid(t, (self.mono_ms)()))
+                {
+                    screen.account = "Administrator".into();
+                    let page = req.param("page").unwrap_or_default();
+                    let selected = req.param("bot");
+                    for (i, bot) in service.bots.iter().enumerate() {
+                        let info = bot.info();
+                        let record = &service.records[i];
+                        let last = record.last_run.as_ref();
+                        let failed = last.is_some_and(|r| !r.ok);
+                        let status = if service.runtime[i].running {
+                            "Running"
+                        } else if !record.config.enabled {
+                            "Disabled"
+                        } else if failed {
+                            "Last run failed"
+                        } else {
+                            "Enabled"
+                        };
+                        let time = last.map_or(0, |r| r.finished_ms / 1000);
+                        if let Some(id) = &selected {
+                            if id == info.id {
+                                screen.text("Bot", info.name);
+                                screen.text("Purpose", info.description);
+                                screen.text("Status", status);
+                                screen.date("Last run", time);
+                                screen.text("Runs", record.runs);
+                                screen.text("Failures", record.failures);
+                            }
+                        } else if (page != "enabled" || record.config.enabled)
+                            && (page != "failed" || failed)
+                        {
+                            screen.row(info.name, status, time, &format!("?bot={}", info.id));
+                        }
+                    }
+                    if screen.controls.is_empty() {
+                        screen.text("Bots", "No matching bots");
+                    }
+                } else {
+                    screen.text(
+                        "Administrator",
+                        "Sign in through Bot Manager to see bot status and run results.",
+                    );
+                }
+                drop(service);
+                reply.header("Cache-Control", "no-store");
+                reply.wire(req, &screen);
+                return;
+            }
             api::handle(
                 &mut service,
                 &self.ctx,
@@ -169,6 +229,15 @@ impl<S: KvStore + 'static> miniframework::Service for Bots<S> {
 
 pub fn config(host: &str, target: &str) -> Config {
     let mut config = Config::new("mastomini-bots", host);
+    config.about.title = "Bot Manager";
+    config.about.links = shoji_ui::LINKS;
+    #[cfg(target_os = "espidf")]
+    if matches!(
+        option_env!("MASTOMINI_BOTS_STATUS_LED_PIN"),
+        Some("38" | "48")
+    ) {
+        config.about.hardware = &["led:rgb", "status:morse"];
+    }
     config.version = env!("CARGO_PKG_VERSION");
     config.build = env!("MASTOBOTS_BUILT_MS");
     // Oct 19: 14,183 B current free, ~5.5 KiB low-water, 6,912 B

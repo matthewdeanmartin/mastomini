@@ -12,6 +12,7 @@ import { beginConnection } from '../api/sre-connect';
 import { SreMaintenance } from './sre-maintenance';
 
 export interface Overview {
+  incidents?: {reasons?: Record<string,string>, boards: Record<string,{maintenance:number,misses:number}>, recent: [number,string][]};
   boards: {
     host: string; url: string; status: string | null; boot_ms: number | null;
     resets: { at_ms: number; kind: string }[] | null;
@@ -57,6 +58,13 @@ export function overrides(rules: Overview['rules'], chosen: Record<string, strin
       }
       @switch (tab()) {
         @case ('fleet') {
+          @if (o.incidents; as feed) {
+            <h2>Recent posting decisions</h2>
+            @for (r of feed.recent; track r[0]) {
+              <p class="small">{{ r[0] | date:'MMM d, HH:mm' }} · {{ r[1] }}</p>
+            }
+            <p class="muted small">Maintenance pauses incident posts. Direct notices and health checks continue.</p>
+          }
           <p class="muted small">From the last digest; no board is called. “Usual” is the median of this board's last readings.</p>
           <div style="overflow-x:auto"><table>
             <thead><tr><th scope="col">Board</th><th scope="col">Status</th><th scope="col">Last reset</th>
@@ -64,7 +72,15 @@ export function overrides(rules: Overview['rules'], chosen: Record<string, strin
             <tbody>
               @for (b of o.boards; track b.host) {
                 <tr>
-                  <th scope="row"><a [href]="b.url">{{ b.host }}</a></th>
+                  <th scope="row"><a [href]="b.url">{{ b.host }}</a>
+                  @if (o.incidents; as feed) {
+                    <div class="small">{{ feed.reasons?.[b.host] ?? ((feed.boards[b.host]?.misses ?? 0) + ' misses') }}</div>
+                    @if (feed.boards[b.host]?.maintenance; as until) {
+                      <button type="button" class="btn btn--quiet" (click)="maintenance(b.host,0)">End mute (until {{until | date:'HH:mm'}})</button>
+                    } @else {
+                      <button type="button" class="btn btn--quiet" (click)="maintenance(b.host,60)">Mute 1 hour</button>
+                    }
+                  }</th>
                   <td>{{ b.status ?? 'not seen yet' }}</td>
                   <td>
                     @if (b.resets?.length) { {{ b.resets![0].kind }}, {{ b.resets![0].at_ms | date:'MMM d, HH:mm' }}
@@ -187,6 +203,13 @@ export class SrePage implements OnInit {
       this.error.set(describe(e));
       this.busy.set(false);
     }
+  }
+
+  protected async maintenance(host:string,minutes:number): Promise<void> {
+    try {
+      await this.api.post('/api/v1/bots/sre/maintenance',{host,minutes});
+      await this.load();
+    } catch (e) {this.error.set(describe(e));}
   }
 
   private async load(): Promise<void> {

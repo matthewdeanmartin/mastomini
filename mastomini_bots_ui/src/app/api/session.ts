@@ -62,7 +62,11 @@ export class Session {
   }
 
   /** `run` posts now; `check` only signs in with the API key. */
-  request(id: string, action: 'run' | 'check' | 'check-model' | 'profile'): Promise<Bot> {
+  previewTank(): Promise<{frames: {residents:number,frame:string}[]}> {
+    return this.api.get(`${V1}/bots/fishtank/preview`);
+  }
+
+  request(id: string, action: 'reopen' | 'run' | 'check' | 'check-model' | 'profile'): Promise<Bot> {
     return this.api.post(`${V1}/bots/${encodeURIComponent(id)}/${action}`);
   }
 

@@ -81,6 +81,8 @@ impl OpenRouter<'_> {
         messages.push(json!({ "role": "user", "content": prompt.user }));
         let body = json!({
             "model": prompt.model,
+            "reasoning":{"enabled":false},
+            "provider":{"sort":"price","max_price":{"prompt":0.30,"completion":1.00,"request":0}},
             "max_tokens": prompt.max_tokens.clamp(1, MAX_TOKENS_LIMIT),
             "messages": messages,
         });
@@ -112,6 +114,11 @@ impl OpenRouter<'_> {
             return Err(failure(
                 value["error"]["code"].as_u64().unwrap_or(502) as u16,
                 &value,
+            ));
+        }
+        if value["choices"][0]["finish_reason"] == "length" {
+            return Err(RunError::permanent(
+                "OpenRouter response reached its token limit",
             ));
         }
         let content = value["choices"][0]["message"]["content"]

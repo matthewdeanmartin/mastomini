@@ -430,11 +430,7 @@ fn suggest_configured<S: KvStore>(svc: &mut Service<S>, now: u64) -> bool {
     if !svc.records[i].config.enabled {
         return true;
     }
-    if svc.records[i]
-        .state
-        .get("ops_observations")
-        .is_some_and(|s| s.contains("Shared outage suspected:"))
-    {
+    if shared_failure(&svc.records[i].state) {
         return true;
     }
     let Some(raw) = svc.records[i]
@@ -610,12 +606,7 @@ pub fn tick<S: KvStore>(
         {
             return false;
         }
-        if !checking
-            && svc.records[i]
-                .state
-                .get("ops_observations")
-                .is_some_and(|s| s.contains("Shared outage suspected:"))
-        {
+        if !checking && shared_failure(&svc.records[i].state) {
             item.stage = "cancelled".into();
             item.summary = "Shared outage finding; restart suppressed. Check the network and propose again after recovery".into();
             item.code.clear();
@@ -730,6 +721,23 @@ pub fn tick<S: KvStore>(
     // remains; neither a later tick nor a reboot can repeat the network action.
     let _ = save(&mut svc, next);
     true
+}
+
+fn shared_failure(state: &std::collections::BTreeMap<String, String>) -> bool {
+    // Also respect a saved pre-upgrade suppression until a fresh sample arrives.
+    state.contains_key("shared_probe_failure")
+        || state
+            .get("ops_observations")
+            .is_some_and(|s| s.contains("Shared outage suspected:"))
+}
+
+#[test]
+fn suppression_is_independent_of_human_wording() {
+    assert!(shared_failure(&std::collections::BTreeMap::from([(
+        "shared_probe_failure".into(),
+        "1".into()
+    )])));
+    assert!(!shared_failure(&std::collections::BTreeMap::new()));
 }
 
 #[cfg(test)]

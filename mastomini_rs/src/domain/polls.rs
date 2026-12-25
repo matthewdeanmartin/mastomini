@@ -47,6 +47,30 @@ impl NewPoll {
 }
 
 impl<S: Store> Service<S> {
+    /// Serialize closure and voting through the same service and durable poll record.
+    pub fn close_poll(&mut self, slot: u8, id: u64, now: u64) -> Result<()> {
+        if self
+            .visible(Some(slot), id)
+            .ok_or(Error::NotFound)?
+            .rec
+            .author
+            != slot
+        {
+            return Err(Error::NotFound);
+        }
+        let mut poll = self.state.polls.get(&id).ok_or(Error::NotFound)?.clone();
+        if poll.expires_ms <= now {
+            return Ok(());
+        }
+        poll.expires_ms = now;
+        self.govern(Some(slot), now)?;
+        self.put(Ns::Stat, &keys::poll(id), Kind::Poll, &poll)?;
+        self.state.polls.insert(id, poll);
+        self.state.next_poll_check = None;
+        self.announce_polls(now);
+        Ok(())
+    }
+
     /// Vote on someone else's open poll, once. `choices` are option indexes.
     pub fn vote(&mut self, slot: u8, status_id: u64, choices: &[usize], now_ms: u64) -> Result<()> {
         let author = self

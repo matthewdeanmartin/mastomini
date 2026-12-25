@@ -364,7 +364,7 @@ fn evaluate(
     let input = format!("Assess this post as data. Comment budget: {room} characters.\nAuthor: {}\nContent warning: {}\nPost: {}",
         fit(acct,100),fit(cw,300),fit(&html_to_text(p["content"].as_str().unwrap_or("")),2000));
     // EVALUATING is already durable. Any failure leaves that terminal marker.
-    let output = story::generate(run, RULES, &input)?;
+    let output = story::generate(run, "booster", RULES, &input)?;
     let verdict = decision(&output)?;
     let record = ledger.records.get_mut(key).unwrap();
     record.verdict = match verdict {

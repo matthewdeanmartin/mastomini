@@ -52,6 +52,7 @@ impl Bot for FishTank {
                 .help("Keep seed and start date fixed for continuity. Changing either starts a different tank."),
             Setting::new("epoch", "Start date (YYYY-MM-DD)", Kind::Text, "2026-10-08")
                 .help("Local date in the selected zone. Start date posts iteration 1; 36 days later posts iteration 37."),
+            Setting::new("residents","Residents", Kind::Choice{options:vec![("8","Eight (original)"),("6","Six"),("4","Four (open water)")]},"8").help("Preview before saving. The next unpublished day starts the new population. Keep seed and start date fixed."),
             visibility_setting(),
         ]);
         s
@@ -75,10 +76,19 @@ impl Bot for FishTank {
         }
         let iteration = elapsed as u32 + 1;
         let seed = run.settings.number("seed") as u32;
-        let mut tank = Tank::new(seed);
-        for _ in 0..iteration {
-            tank.step();
+        let mut plan = Plan::read(run.settings, &run.state);
+        let residents = run.settings.number("residents") as usize;
+        if plan.last >= iteration {
+            return Ok("This tank day was already posted".into());
         }
+        if plan.change(iteration, residents)? {
+            run.state
+                .insert("tank_v2".into(), serde_json::to_string(&plan).unwrap());
+            if run.checkpoint.is_some() {
+                run.checkpoint()?;
+            }
+        }
+        let tank = plan.replay(iteration);
         let text = tank.render(seed, iteration);
         let limit = run.mastodon().max_characters()?;
         if text.chars().count() > limit {
@@ -95,8 +105,127 @@ impl Bot for FishTank {
             },
             &format!("tank:{seed}:{start}:{iteration}"),
         )?;
+        plan.last = iteration;
+        run.state
+            .insert("tank_v2".into(), serde_json::to_string(&plan).unwrap());
         Ok(format!("Posted tank day {iteration}: {}", posted.url))
     }
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Default, Clone)]
+struct Plan {
+    seed: u32,
+    start: String,
+    last: u32,
+    changes: Vec<(u32, usize)>,
+}
+impl Plan {
+    fn read(s: &Settings, state: &std::collections::BTreeMap<String, String>) -> Self {
+        let seed = s.number("seed") as u32;
+        let start = s.get("epoch").to_owned();
+        state
+            .get("tank_v2")
+            .and_then(|v| serde_json::from_str::<Self>(v).ok())
+            .filter(|p| p.seed == seed && p.start == start)
+            .unwrap_or(Self {
+                seed,
+                start,
+                ..Default::default()
+            })
+    }
+    fn change(&mut self, day: u32, n: usize) -> Result<bool, RunError> {
+        if self.changes.last().is_some_and(|(d, _)| day <= *d)
+            || self.changes.last().map_or(8, |(_, c)| *c) == n
+        {
+            return Ok(false);
+        }
+        if self.changes.len() >= 32 || !matches!(n, 4 | 6 | 8) {
+            return Err(RunError::permanent(
+                "Tank rule history full or invalid. Start a new seed.",
+            ));
+        }
+        self.changes.push((day, n));
+        Ok(true)
+    }
+    fn replay(&self, day: u32) -> Tank {
+        let mut tank = Tank::new(self.seed);
+        let mut changes = self.changes.iter().peekable();
+        let mut n = 8;
+        for i in 1..=day {
+            if let Some(&(_, count)) = changes.next_if(|(d, _)| *d == i) {
+                tank.resize(count);
+                n = count;
+            }
+            if n == 8 {
+                tank.step()
+            } else {
+                tank.advance(true)
+            }
+        }
+        tank
+    }
+}
+impl Tank {
+    fn resize(&mut self, n: usize) {
+        let roster = ['🦈', '🐟', '🐠', '🦐', '🐙', '🐡', '🐋', '🦀'];
+        let mut keep = Vec::new();
+        for c in &roster[..n] {
+            if let Some((pos, _)) = self.occupants().into_iter().find(|(_, k)| k == c) {
+                keep.push(pos);
+            }
+        }
+        for (pos, c) in self.occupants() {
+            if keep.len() < n && small(c) && !keep.contains(&pos) {
+                keep.push(pos);
+            }
+        }
+        for ((x, y), _) in self.occupants() {
+            if !keep.contains(&(x, y)) {
+                self.cells[y][x] = if y == 0 { AIR } else { WATER };
+            }
+        }
+        for c in roster {
+            if self.occupants().len() >= n {
+                break;
+            }
+            if !self.cells.iter().flatten().any(|&k| k == c) {
+                if let Some(cell) = self
+                    .cells
+                    .iter_mut()
+                    .skip(1)
+                    .flatten()
+                    .find(|k| !creature(**k))
+                {
+                    *cell = c;
+                }
+            }
+        }
+    }
+}
+pub fn preview(
+    s: &Settings,
+    state: &std::collections::BTreeMap<String, String>,
+    now: u64,
+) -> Result<serde_json::Value, String> {
+    let p = Plan::read(s, state);
+    let local = s.tz("zone").local(now);
+    let day =
+        (days_from_civil(local.year, local.month, local.day) - epoch(&p.start)? + 1).max(1) as u32;
+    let day = day.max(p.last.saturating_add(1));
+    if day > 2500 {
+        return Err("Tank too old for an interactive preview".into());
+    }
+    let prior = p.replay(day - 1);
+    let mut frames = vec![];
+    for n in [4, 6, 8] {
+        let mut t = prior.clone();
+        if t.occupants().len() != n {
+            t.resize(n);
+        }
+        t.advance(n != 8);
+        frames.push(serde_json::json!({"residents":n,"frame":t.render(p.seed,day)}));
+    }
+    Ok(serde_json::json!({"day":day,"frames":frames}))
 }
 
 // Only visible cells persist between turns. Randomness is derived from the grid.
@@ -164,6 +293,9 @@ impl Tank {
             .collect()
     }
     fn step(&mut self) {
+        self.advance(false)
+    }
+    fn advance(&mut self, open: bool) {
         let before = self.clone();
         let mut rng = 14695981039346656037u64;
         for c in before.cells.iter().flatten() {
@@ -260,6 +392,23 @@ impl Tank {
                         continue;
                     }
                     let mut score = random(&mut rng, 4) as i32;
+                    if open {
+                        if small(occupant)
+                            && self.cells.iter().flatten().filter(|&&c| small(c)).count() <= 1
+                        {
+                            continue;
+                        }
+                        if matches!(occupant, FRESH | FADED) {
+                            score -= 38;
+                        }
+                        for d2 in DIRECTIONS {
+                            if let Some((x, y)) = neighbor(next, d2) {
+                                if (x, y) != pos && creature(self.cells[y][x]) {
+                                    score -= 7;
+                                }
+                            }
+                        }
+                    }
                     if biased {
                         let target = if kind == '🦈' {
                             self.occupants()
@@ -307,12 +456,12 @@ impl Tank {
                 .into_iter()
                 .filter(|(_, c)| small(*c))
                 .collect();
-            // One shark takes at most three steps; four small fish start each turn.
+            // The smaller rosters protect their final small resident.
             let (parent, kind) = parents[random(&mut rng, parents.len())];
             let mut empty = Vec::new();
-            for y in 1..HEIGHT {
-                for x in 0..WIDTH {
-                    if !creature(self.cells[y][x]) {
+            for (y, row) in self.cells.iter().enumerate().skip(1) {
+                for (x, &cell) in row.iter().enumerate() {
+                    if !creature(cell) {
                         empty.push((distance(parent, (x, y)), random(&mut rng, 100), (x, y)));
                     }
                 }
@@ -342,6 +491,51 @@ impl Tank {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn open_water_replays_and_keeps_visible_trails() {
+        let mut clear = vec![];
+        let (mut trails, mut moving) = (0, 0);
+        for seed in 1..=30 {
+            let mut p = Plan {
+                seed,
+                ..Default::default()
+            };
+            p.change(1, 4).unwrap();
+            let mut t = p.replay(0);
+            t.resize(4);
+            for day in 1..=90 {
+                let prev = t.occupants();
+                t.advance(true);
+                assert_eq!(t.occupants().len(), 4);
+                assert!(t.render(seed, day).chars().count() <= 140);
+                for ((x, y), kind) in prev {
+                    if y > 0 && t.cells[y][x] != kind {
+                        moving += 1;
+                        trails += usize::from(t.cells[y][x] == FRESH);
+                    }
+                }
+                clear.push(
+                    t.cells
+                        .iter()
+                        .skip(1)
+                        .flatten()
+                        .filter(|&&c| c == WATER)
+                        .count(),
+                );
+            }
+            assert_eq!(p.replay(90), t);
+            for (d, n) in [(91, 6), (93, 8), (94, 4)] {
+                p.change(d, n).unwrap();
+                assert_eq!(p.replay(d).occupants().len(), n);
+            }
+        }
+        clear.sort_unstable();
+        println!(
+            "Visible trails {trails}/{moving}, median clear water {}/32",
+            clear[clear.len() / 2]
+        );
+        assert!(trails * 4 >= moving * 3 && clear[clear.len() / 2] >= 16);
+    }
     #[test]
     fn open_air_row_only_allows_jumpers_and_they_return_to_water() {
         let mut tank = Tank::new(42);

@@ -11,20 +11,39 @@ pub struct Shoebox;
 const RULES: &str = include_str!("shoebox_rules.txt");
 impl Bot for Shoebox {
     fn info(&self) -> BotInfo {
-        BotInfo { id: "shoebox", name: "Civilization in a Shoebox", description: "Three tiny inhabitants build a civilization. Vote in the daily poll; no votes means a random choice. A victory or extinction starts a new game next day.", schedule: Schedule::Manual, grace_minutes: 720, default_instance: "https://mastomini.local", uses_llm: true, needs_mastodon: true }
+        BotInfo { id: "shoebox", name: "Civilization in a Shoebox", description: "Three tiny inhabitants build a civilization. Vote within seven days. Empty polls repeat without advancing the story. A victory or extinction starts a new game next day.", schedule: Schedule::Manual, grace_minutes: 720, default_instance: "https://mastomini.local", uses_llm: true, needs_mastodon: true }
     }
     fn settings(&self) -> Vec<Setting> {
-        story::settings()
+        let mut settings = story::settings();
+        settings.push(Setting::new("repeat_empty","Reopen empty polls",crate::settings::Kind::Toggle,"yes").help("Repeat the same question with no model call. Turn off to wait for manual reopening."));
+        settings.push(Setting::new("quorum","Early close after 12 hours",crate::settings::Kind::Choice{options:vec![("off","Wait for expiry"),("two","Two votes"),("solo","Solo · one vote")]},"off").help("Mastomini only. Use an interval schedule to check more frequently. Applies to new polls."));
+        settings
     }
     fn schedule(&self, s: &Settings) -> Schedule {
         schedule_from(s)
     }
     fn run(&self, run: &mut Run<'_>) -> Result<String, RunError> {
         let date = story::date(run);
-        if run.state.get("date") == Some(&date) {
+        if run.state.contains_key("paused") && run.settings.yes("repeat_empty") {
+            run.state.insert("reopen".into(), "yes".into());
+        }
+        if run.state.contains_key("paused") && !run.state.contains_key("reopen") {
+            return Ok("Paused with no votes. Reopen this choice in Bot Manager.".into());
+        }
+        if run.state.get("date") == Some(&date)
+            && run.state.get("ballot_quorum").is_none_or(|v| v == "0")
+            && !run.state.contains_key("reopen")
+        {
             return Ok("Today's shoebox turn is already posted".into());
         }
-        let limit = run.mastodon().max_characters()?;
+        let config = run.mastodon().call("GET", "/api/v2/instance", None, None)?;
+        let limit = config["configuration"]["statuses"]["max_characters"]
+            .as_u64()
+            .unwrap_or(500) as usize;
+        let (seconds, quorum) = policy(run, &config);
+        if run.state.contains_key("reopen") {
+            return reopen(run, seconds, quorum, limit);
+        }
         let pending = if let Some(pending) = run.state.get("pending") {
             pending.clone()
         } else {
@@ -47,7 +66,39 @@ impl Bot for Shoebox {
                         None,
                         None,
                     )?;
-                    let poll = &post["poll"];
+                    let mut poll = post["poll"].clone();
+                    let q = run
+                        .state
+                        .get("ballot_quorum")
+                        .and_then(|x| x.parse::<u64>().ok())
+                        .unwrap_or(0);
+                    let start = run
+                        .state
+                        .get("ballot_ms")
+                        .and_then(|t| t.parse::<u64>().ok())
+                        .unwrap_or(run.now_ms);
+                    if poll["expired"] == false
+                        && q > 0
+                        && poll["votes_count"].as_u64().unwrap_or(0) >= q
+                        && run.now_ms.saturating_sub(start) >= 43_200_000
+                        && config["configuration"]["polls"]["author_close"]
+                            == "/api/v1/polls/{id}/close"
+                        && poll["id"] == id
+                        && id.bytes().all(|b| b.is_ascii_digit())
+                    {
+                        run.mastodon().call(
+                            "POST",
+                            &format!("/api/v1/polls/{id}/close"),
+                            Some(&json!({})),
+                            None,
+                        )?;
+                        poll = run.mastodon().call(
+                            "GET",
+                            &format!("/api/v1/polls/{id}"),
+                            None,
+                            None,
+                        )?;
+                    }
                     if poll["expired"].as_bool() != Some(true) {
                         return Ok("Waiting for the current poll to close".into());
                     }
@@ -62,7 +113,40 @@ impl Bot for Shoebox {
                                 .ok_or_else(|| story::invalid("Poll vote counts are unavailable"))
                         })
                         .collect::<Result<_, _>>()?;
-                    let winner = choose(&counts)?;
+                    if counts.len() < 2 {
+                        return Err(story::invalid("Incomplete ballot"));
+                    }
+                    if counts.iter().all(|&v| v == 0) {
+                        let names = options
+                            .iter()
+                            .map(|o| o["title"].as_str())
+                            .collect::<Option<Vec<_>>>()
+                            .ok_or_else(|| story::invalid("Missing poll option"))?;
+                        run.state.insert("paused".into(), json!(names).to_string());
+                        if let Some(q) = post["content"].as_str() {
+                            run.state.entry("question".into()).or_insert_with(|| {
+                                crate::text::html_to_text(q).chars().take(500).collect()
+                            });
+                        }
+                        if run.settings.yes("repeat_empty") {
+                            run.state.insert("reopen".into(), "yes".into());
+                            return reopen(run, seconds, quorum, limit);
+                        }
+                        return Ok("No votes. Paused until you reopen this choice.".into());
+                    }
+                    let winner = if let Some(i) = run
+                        .state
+                        .get("winner")
+                        .and_then(|x| x.parse::<usize>().ok())
+                        .filter(|&i| i < counts.len())
+                    {
+                        i
+                    } else {
+                        let i = choose(&counts)?;
+                        run.state.insert("winner".into(), i.to_string());
+                        save(run)?;
+                        i
+                    };
                     choice = options[winner]["title"]
                         .as_str()
                         .ok_or_else(|| story::invalid("Poll option has no title"))?
@@ -76,7 +160,7 @@ impl Bot for Shoebox {
                 run.state.get("memory").map(String::as_str).unwrap_or("")
             };
             let input = format!("Day: {day}\nSelected action: {choice}\nCurrent game's condensed history:\n{memory}\nPost maximum: {limit} characters. Follow the rule book. Output only the required lines.");
-            let output = story::generate(run, RULES, &input)?;
+            let output = story::generate(run, "game", RULES, &input)?;
             let turn = Turn::parse(&output)?;
             if day == 1 && turn.ending != "PLAY" {
                 return Err(story::invalid("A new game must start with a poll"));
@@ -95,8 +179,8 @@ impl Bot for Shoebox {
         let status = story::status(run, &text, limit, None);
         let mut body = json!({"status": status.text, "visibility": run.settings.get("visibility")});
         if turn.ending == "PLAY" {
-            // 23 hours also closes before tomorrow's run across spring DST.
-            body["poll"] = json!({"options": turn.options, "expires_in": 82800, "multiple": false, "hide_totals": false});
+            body = ballot(run, &text, &turn.options, limit, seconds, quorum);
+            run.state.insert("question".into(), text.clone());
         }
         let key = format!(
             "shoebox:{}:{day}",
@@ -105,14 +189,14 @@ impl Bot for Shoebox {
                 .map(String::as_str)
                 .unwrap_or("0")
         );
-        let posted = run
-            .mastodon()
-            .call("POST", "/api/v1/statuses", Some(&body), Some(&key))?;
-        let id = posted["id"]
-            .as_str()
-            .filter(|s| !s.is_empty())
-            .ok_or_else(|| story::invalid("Posted turn has no id"))?;
-        run.state.insert("post".into(), id.into());
+        let id = send_ballot(
+            run,
+            &key,
+            body,
+            if turn.ending == "PLAY" { quorum } else { 0 },
+        )?;
+        run.state.insert("post".into(), id);
+        run.state.remove("winner");
         run.state.insert("memory".into(), turn.memory);
         run.state.insert("day".into(), day);
         run.state.insert("ending".into(), turn.ending.clone());
@@ -129,8 +213,107 @@ impl Bot for Shoebox {
         run.state.insert("date".into(), date);
         run.state.remove("pending");
         run.state.remove("pending_day");
+        save(run)?;
         Ok(format!("Shoebox turn posted ({})", turn.ending))
     }
+}
+
+// Freeze the policy with the ballot so changing a setting never shortens an open vote.
+fn policy(run: &Run<'_>, config: &serde_json::Value) -> (u64, u64) {
+    let polls = &config["configuration"]["polls"];
+    let seconds = polls["max_expiration"]
+        .as_u64()
+        .unwrap_or(604800)
+        .min(604800);
+    let quorum = if polls["author_close"] == "/api/v1/polls/{id}/close" && seconds > 43200 {
+        match run.settings.get("quorum") {
+            "solo" => 1,
+            "two" => 2,
+            _ => 0,
+        }
+    } else {
+        0
+    };
+    (seconds, quorum)
+}
+fn save(run: &mut Run<'_>) -> Result<(), RunError> {
+    if run.checkpoint.is_some() {
+        run.checkpoint()?;
+    }
+    Ok(())
+}
+fn send_ballot(
+    run: &mut Run<'_>,
+    key: &str,
+    body: serde_json::Value,
+    quorum: u64,
+) -> Result<String, RunError> {
+    // Retain the exact payload through uncertain delivery, including any instance limits.
+    let request = if let Some(raw) = run.state.get("ballot_request") {
+        serde_json::from_str(raw).map_err(|_| story::invalid("Unreadable pending ballot"))?
+    } else {
+        let req = json!([key, body, quorum]);
+        run.state.insert("ballot_request".into(), req.to_string());
+        save(run)?;
+        req
+    };
+    let posted = run.mastodon().call(
+        "POST",
+        "/api/v1/statuses",
+        Some(&request[1]),
+        request[0].as_str(),
+    )?;
+    let id = posted["id"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| story::invalid("Posted turn has no id"))?;
+    run.state.insert("ballot_ms".into(), run.now_ms.to_string());
+    run.state
+        .insert("ballot_quorum".into(), request[2].to_string());
+    run.state.remove("ballot_request");
+    Ok(id.to_owned())
+}
+fn ballot(
+    run: &Run<'_>,
+    text: &str,
+    options: &[String],
+    limit: usize,
+    seconds: u64,
+    quorum: u64,
+) -> serde_json::Value {
+    let rule = if quorum == 0 {
+        "".into()
+    } else {
+        format!(" · Closes at {quorum}+ after 12h")
+    };
+    let status = story::status(run, text, limit.saturating_sub(rule.chars().count()), None);
+    json!({"status":format!("{}{rule}",status.text),"visibility":run.settings.get("visibility"),"poll":{"options":options,"expires_in":seconds,"multiple":false,"hide_totals":false}})
+}
+fn reopen(run: &mut Run<'_>, seconds: u64, quorum: u64, limit: usize) -> Result<String, RunError> {
+    let id = run
+        .state
+        .get("post")
+        .cloned()
+        .ok_or_else(|| story::invalid("Missing ballot"))?;
+    let opts: Vec<String> = serde_json::from_str(&run.state["paused"])
+        .map_err(|_| story::invalid("Invalid saved options"))?;
+    let day = run
+        .state
+        .get("day")
+        .ok_or_else(|| story::invalid("No saved turn"))?;
+    let prompt = run
+        .state
+        .get("question")
+        .cloned()
+        .unwrap_or_else(|| format!("Day {day} · Reopened vote"));
+    let mut body = ballot(run, &prompt, &opts, limit, seconds, quorum);
+    body["in_reply_to_id"] = json!(id);
+    let posted = send_ballot(run, &format!("shoebox:reopen:{id}"), body, quorum)?;
+    run.state.insert("post".into(), posted);
+    run.state.remove("paused");
+    run.state.remove("reopen");
+    save(run)?;
+    Ok("Reopened the same choice without advancing the game".into())
 }
 
 fn day_text(day: &str, text: &str) -> String {
@@ -153,7 +336,9 @@ fn choose(counts: &[u64]) -> Result<usize, RunError> {
         .filter(|(_, n)| *n == max)
         .map(|(i, _)| i)
         .collect();
-    // Rejection sampling avoids modulo bias; all zero counts include every option.
+    if *max == 0 {
+        return Err(story::invalid("No votes"));
+    }
     loop {
         let mut bytes = [0; 4];
         getrandom::getrandom(&mut bytes)
@@ -230,10 +415,88 @@ mod tests {
         assert_eq!(day_text("2", "Hello"), "Day 2: Hello");
     }
     #[test]
+    fn empty_weeks_repeat_without_a_model_or_a_new_turn() {
+        use crate::mastodon::testing::Scripted;
+        let settings = Settings::new(Shoebox.settings(), Default::default());
+        let mut http = Scripted::default();
+        let mut state = std::collections::BTreeMap::from([
+            ("post".into(), "10".into()),
+            ("day".into(), "3".into()),
+            ("memory".into(), "a city".into()),
+        ]);
+        for i in 1..=2 {
+            http.answer(
+                200,
+                json!({"configuration":{"polls":{"max_expiration":604800}}}),
+            );
+            http.answer(200,json!({"content":"Keep going?","poll":{"expired":true,"options":[{"title":"A","votes_count":0},{"title":"B","votes_count":0}]}}));
+            http.answer(200, json!({"id":(10+i).to_string()}));
+            let mut run = Run::new(
+                "shoebox",
+                i * 604800000,
+                i * 604800000,
+                &settings,
+                &mut http,
+                "https://test",
+                "key",
+                None,
+            );
+            run.state = state;
+            Shoebox.run(&mut run).unwrap();
+            state = run.state;
+            assert_eq!(state["memory"], "a city");
+            assert_eq!(state["day"], "3");
+            let sent = http.sent.lock().unwrap();
+            let body: serde_json::Value =
+                serde_json::from_slice(&sent.last().unwrap().body).unwrap();
+            assert_eq!(body["status"], "Keep going?");
+            assert_eq!(body["poll"]["expires_in"], 604800);
+            assert_eq!(body["poll"]["options"], json!(["A", "B"]));
+            assert_eq!(body["in_reply_to_id"], (9 + i).to_string());
+        }
+    }
+    #[test]
+    fn quorum_closes_then_rereads_before_using_the_result() {
+        use crate::mastodon::testing::Scripted;
+        let settings = Settings::new(Shoebox.settings(), Default::default());
+        let mut http = Scripted::default();
+        let config = json!({"configuration":{"polls":{"author_close":"/api/v1/polls/{id}/close"}}});
+        for _ in 0..2 {
+            http.answer(200, config.clone());
+            http.answer(
+                200,
+                json!({"poll":{"expired":false,"votes_count":2,"id":"17"}}),
+            );
+        }
+        http.answer(200, json!({"expired":true}));
+        http.answer(200,json!({"expired":true,"options":[{"title":"A","votes_count":1},{"title":"B","votes_count":2}]}));
+        let mut run = Run::new(
+            "shoebox",
+            1000,
+            1000,
+            &settings,
+            &mut http,
+            "https://test",
+            "key",
+            None,
+        );
+        run.state.insert("post".into(), "17".into());
+        run.state.insert("ballot_quorum".into(), "2".into());
+        run.state.insert("ballot_ms".into(), "0".into());
+        assert!(Shoebox.run(&mut run).unwrap().contains("Waiting"));
+        run.now_ms = 43_200_000;
+        // Missing model fails after the winner was saved. No generation can change its identity.
+        assert!(Shoebox.run(&mut run).is_err());
+        assert_eq!(run.state["winner"], "1");
+        let sent = http.sent.lock().unwrap();
+        assert!(sent[4].url.ends_with("/polls/17/close"));
+        assert!(sent[5].url.ends_with("/polls/17"));
+    }
+    #[test]
     fn votes_and_abstentions() {
         for _ in 0..100 {
             assert_eq!(choose(&[0, 7, 1]).unwrap(), 1);
-            assert!(choose(&[0, 0, 0]).unwrap() < 3);
+            assert!(choose(&[0, 0, 0]).is_err());
             assert_ne!(choose(&[4, 1, 4]).unwrap(), 1);
         }
         assert!(choose(&[]).is_err());

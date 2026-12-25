@@ -15,13 +15,29 @@ pub fn date(run: &Run<'_>) -> String {
     let d = run.settings.tz("zone").local(run.slot_ms);
     format!("{}-{:02}-{:02}", d.year, d.month, d.day)
 }
-pub fn generate(run: &mut Run<'_>, rules: &str, input: &str) -> Result<String, RunError> {
-    let model = run.default_model().to_string();
+pub fn generate(
+    run: &mut Run<'_>,
+    task: &str,
+    rules: &str,
+    input: &str,
+) -> Result<String, RunError> {
+    let model =
+        crate::model_profile::story_model(run.settings, task, run.default_model()).to_owned();
+    let system = crate::model_profile::instructions(run.settings, task, rules);
+    let max_tokens = if run.settings.yes("tested_models") {
+        match task {
+            "game" => 420,
+            "claim" => 110,
+            _ => 100,
+        }
+    } else {
+        900
+    };
     run.llm()?.complete(&Prompt {
-        system: rules,
+        system: &system,
         user: input,
         model: &model,
-        max_tokens: 900,
+        max_tokens,
     })
 }
 pub fn status(run: &Run<'_>, text: &str, limit: usize, parent: Option<String>) -> NewStatus {

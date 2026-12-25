@@ -249,3 +249,46 @@ fn polls_vote_and_end() {
     let v2 = s.get("/api/v2/instance", None).json_body();
     assert_eq!(v2["configuration"]["polls"]["max_options"], 4);
 }
+
+#[test]
+fn only_author_can_close_and_the_last_accepted_vote_survives_restart() {
+    let mut s = Server::provisioned();
+    let alice = s.login("alice", "alicepw", "read write follow");
+    let bob = s.add_member(&alice, "bob");
+    let carol = s.add_member(&alice, "carol");
+    let p = post(
+        &mut s,
+        &alice,
+        &[
+            ("status", "Play"),
+            ("poll[options][]", "A"),
+            ("poll[options][]", "B"),
+            ("poll[expires_in]", "604800"),
+        ],
+    );
+    let path = format!("/api/v1/polls/{}", p["poll"]["id"].as_str().unwrap());
+    let close = format!("{path}/close");
+    let votes = format!("{path}/votes");
+    assert_eq!(s.post_form(&close, Some(&bob), &[]).status, 404);
+    assert_eq!(
+        s.post_form(&votes, Some(&bob), &[("choices[]", "1")])
+            .status,
+        200
+    );
+    for _ in 0..2 {
+        let r = s.post_form(&close, Some(&alice), &[]);
+        assert_eq!(r.status, 200);
+        assert_eq!(r.json_body()["expired"], true);
+        assert_eq!(r.json_body()["votes_count"], 1);
+    }
+    let mut s = s.restart();
+    assert_eq!(
+        s.post_form(&votes, Some(&carol), &[("choices[]", "0")])
+            .status,
+        422
+    );
+    assert_eq!(
+        s.get(&path, Some(&alice)).json_body()["options"][1]["votes_count"],
+        1
+    );
+}
