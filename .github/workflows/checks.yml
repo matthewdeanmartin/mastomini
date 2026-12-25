@@ -1,0 +1,112 @@
+# Runs the same gates as on the owner's PC. The apps find miniframework at
+# ../microcontroller, so both public repos are checked out side by side.
+# Firmware needs the ESP-IDF toolchain and is not built here.
+name: Checks
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  CARGO_TERM_COLOR: always
+  CI: 'true'
+  NG_CLI_ANALYTICS: 'false'
+  # The version on the owner's PC. A newer clippy must not turn main red by itself.
+  RUST_VERSION: 1.100.1
+jobs:
+  server:
+    name: mastomini
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          path: mastomini
+          persist-credentials: false
+      - uses: actions/checkout@v7.0.1
+        with:
+          repository: matthewdeanmartin/microcontroller
+          path: microcontroller
+          persist-credentials: false
+      - name: Install Rust
+        run: rustup toolchain install "$RUST_VERSION" --profile minimal --component rustfmt,clippy && rustup default "$RUST_VERSION"
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 26
+          package-manager-cache: false
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: false
+      - name: Install the UI's packages
+        working-directory: mastomini/mastomini_ui
+        run: npm ci
+      - name: Check
+        working-directory: mastomini/mastomini_rs
+        run: make check
+
+  bots:
+    name: mastomini-bots
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          path: mastomini
+          persist-credentials: false
+      - uses: actions/checkout@v7.0.1
+        with:
+          repository: matthewdeanmartin/microcontroller
+          path: microcontroller
+          persist-credentials: false
+      - name: Install Rust
+        run: rustup toolchain install "$RUST_VERSION" --profile minimal --component rustfmt,clippy && rustup default "$RUST_VERSION"
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 26
+          package-manager-cache: false
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: false
+      - name: Install the UI's packages
+        working-directory: mastomini/mastomini_bots_ui
+        run: npm ci
+      - name: Check
+        working-directory: mastomini/mastomini_bots
+        run: make check
+
+  cloud:
+    name: minicloud
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          path: mastomini
+          persist-credentials: false
+      - uses: actions/checkout@v7.0.1
+        with:
+          repository: matthewdeanmartin/microcontroller
+          path: microcontroller
+          persist-credentials: false
+      - name: Install Rust
+        run: rustup toolchain install "$RUST_VERSION" --profile minimal --component rustfmt,clippy && rustup default "$RUST_VERSION"
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 26
+          package-manager-cache: false
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: false
+      - name: Build the UI
+        working-directory: mastomini/minicloud_ui
+        run: |
+          npm ci
+          npm run build
+      - name: Check
+        working-directory: mastomini/minicloud_rs
+        run: make check
