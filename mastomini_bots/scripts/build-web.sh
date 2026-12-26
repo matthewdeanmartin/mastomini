@@ -9,4 +9,4 @@ fi
 npm run build
 cd ../mastomini_bots
 node ../../microcontroller/miniframework/tools/bundle-web.mjs \
-  ../mastomini_bots_ui/dist/mastomini-bots-ui/browser .embuild/web /app
+  ../mastomini_bots_ui/dist/mastomini-bots-ui/browser .embuild/web app
