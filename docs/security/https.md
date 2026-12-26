@@ -91,7 +91,7 @@ limits. The household CA did that until October 17, 2026, and it backfired:
   implement name constraints.** With the extension marked critical it refuses
   to load the CA at all (`mbedtls_x509_crt_parse ... -0x2562`). No board could
   make an HTTPS request to another household board. Game Matcher's Sprint 0
-  gate found it (local measurements: `C:/github/microcontroller/gamematcher/spec/measurements/c6-gate.md`).
+  gate found it (local measurements: `C:/github/microcontroller/apps/gamematcher/spec/measurements/c6-gate.md`).
   mastomini and mastomini_bots had worked around it with an mbedTLS extension
   callback; every new board app would have needed the same unsafe code.
 - **The clients that matter enforce the constraints anyway.** Chrome, Firefox,

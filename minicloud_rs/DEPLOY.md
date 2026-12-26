@@ -45,9 +45,9 @@ unexplained startup error.
 
 ## Target and fixed constraints
 
-Source of identity/pinout: [the board notes](../../microcontroller/BOARD_SKILL_ESP32_C6_LCD_1_47.md).
+Source of identity/pinout: [the board notes](../../microcontroller/boards/BOARD_SKILL_ESP32_C6_LCD_1_47.md).
 That relative link crosses out of the mastomini repository; on this machine
-the file is `C:/github/microcontroller/BOARD_SKILL_ESP32_C6_LCD_1_47.md`.
+the file is `C:/github/microcontroller/boards/BOARD_SKILL_ESP32_C6_LCD_1_47.md`.
 
 | Item | Expected value |
 |---|---|
