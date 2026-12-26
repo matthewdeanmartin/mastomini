@@ -3,6 +3,11 @@
 What was installed when, and what was found. Newest entries are near the top. The commands in old
 entries may no longer exist; [DEPLOY.md](DEPLOY.md) has the current ones.
 
+## December 25, 2026 · Latest framework
+
+App-only update over COM8, app `4ba6258117`, framework `460d20df33`, 2,952,560 bytes. Boot counted 21 accounts, 4,096 statuses and 0 repairs,
+as before. The task watchdog logged three warnings while the store loaded; the board was ready after about 44 s. `make probe-board` passed.
+
 ## December 20, 2026 · Poll closure
 
 The guarded takeover deploy verified COM8 and the P4 base MAC `e8:f6:0a:e3:6f:a2`. It wrote the 2,947,792-byte application at 0x10000 and verified its hash. The live instance advertised a seven-day maximum and the new author-close route. Shoji discovery and guest navigation passed. The 267 library tests included author-only closure, idempotent retry, a vote before closure, refusal after closure and persistence across restart. No live poll was changed for testing.
