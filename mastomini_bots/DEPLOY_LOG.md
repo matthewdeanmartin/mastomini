@@ -3,6 +3,11 @@
 What was installed when, and what was found. Newest entries are near the top. The commands in old
 entries may no longer exist; [DEPLOY.md](DEPLOY.md) has the current ones.
 
+## December 25, 2026 · Latest framework, twice
+
+Over Wi-Fi. `9d70a3d` passed its trial but answered 404 at `/app/`: Git Bash had turned the bundler's `/app` argument into
+`C:/Program Files/Git/app`. The trial only checks health, so run `make probe-board` after every `make ota`. `c06f21d` fixed it, and the probe passed.
+
 ## December 20, 2026 · Household bots B1–B5
 
 Verified the board MAC `ac:a7:04:2c:38:b8` over household TLS. The first signed network deployment moved from `ota_0` to `ota_1` and kept `d91019c+-20261220174004` after the trial minute. The app used 2,900,128 of 4,194,304 bytes. The signed bundle was 2,900,428 bytes with SHA-256 `3aeab4ed775aeebdfeec2ba46208b05db6d9113a8cc84c894ff384c8fe11394c`.
